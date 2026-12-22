@@ -1,0 +1,25 @@
+{
+  "name": "paper-trading",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "next dev",
+    "build": "next build",
+    "start": "next start",
+    "test": "node --test lib/*.test.ts"
+  },
+  "dependencies": {
+    "lightweight-charts": "^5",
+    "next": "^16",
+    "react": "^19",
+    "react-dom": "^19",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/three": "^0.187.0",
+    "typescript": "^5"
+  }
+}
