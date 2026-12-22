@@ -6,9 +6,11 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "node --test lib/*.test.ts"
+    "test": "node --test lib/*.test.ts lib/server/*.test.ts",
+    "check:setup": "node --env-file=.env.local scripts/check-setup.ts"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.121.0",
     "lightweight-charts": "^5",
     "next": "^16",
     "react": "^19",

@@ -5,10 +5,8 @@ import AiTeam, { Team } from "./components/AiTeam";
 import Search from "./components/Search";
 import AuthPanel from "./components/AuthPanel";
 import dynamic from "next/dynamic";
-import { aiTrade, chartAgent, financeAgent, leader, marketAgent } from "../lib/analysis";
-import { Account, emptyAccount, order, snapshot, totalValue, START_CASH } from "../lib/portfolio";
-import { currentUser, signOutAccount, type AccountUser } from "../lib/auth";
-import { loadUserAccounts, saveUserAccounts } from "../lib/account-data";
+import { Account, totalValue, START_CASH } from "../lib/portfolio";
+import { api, supabase, supabaseConfigured } from "../lib/client";
 
 const Office = dynamic(() => import("./components/Office"), { ssr: false, loading: () => <div className="office" /> });
 
@@ -17,8 +15,8 @@ const PRESETS = [["005930.KS", "삼성전자"], ["000660.KS", "SK하이닉스"],
 const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
 const price = (n: number, c: string) => (c === "KRW" ? won(n) : `$${n.toFixed(2)}`);
 const tone = (n: number) => (n > 0 ? "up" : n < 0 ? "down" : "");
+const pct = (n: number) => { const t = n.toFixed(2); return t === "-0.00" ? "0.00" : t; };
 const signed = (n: number) => `${n > 0 ? "+" : ""}${won(n)}`;
-const today = () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" });
 
 async function getQuote(symbol: string) {
   const res = await fetch(`/api/quote?symbol=${encodeURIComponent(symbol)}`);
@@ -27,10 +25,11 @@ async function getQuote(symbol: string) {
   return body;
 }
 
+type Books = { account: Account; ai: Account };
+
 export default function Home() {
-  const [user, setUser] = useState<AccountUser | null>(null);
-  const [authReady, setAuthReady] = useState(false);
-  const [loaded, setLoaded] = useState(false);
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  const [nickname, setNickname] = useState("");
   const [account, setAccount] = useState<Account | null>(null);
   const [ai, setAi] = useState<Account | null>(null);
   const [team, setTeam] = useState<Team | null>(null);
@@ -40,31 +39,24 @@ export default function Home() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
 
+  const apply = (r: Books) => { setAccount(r.account); setAi(r.ai); };
+
   useEffect(() => {
-    setUser(currentUser());
-    setAuthReady(true);
+    const hash = window.location.hash;
+    const type = new URLSearchParams(window.location.search).get("type");
+    if (hash.includes("type=recovery") || type === "recovery") {
+      window.location.replace(`/reset-password${window.location.search}${hash}`);
+      return;
+    }
+    if (!supabaseConfigured) { setSignedIn(false); return; }
+    const { data } = supabase().auth.onAuthStateChange((_event, session) => setSignedIn(Boolean(session)));
+    return () => data.subscription.unsubscribe();
   }, []);
 
   useEffect(() => {
-    if (!user) {
-      setAccount(null);
-      setAi(null);
-      setQuote(null);
-      setTeam(null);
-      setLoaded(false);
-      return;
-    }
-    const saved = loadUserAccounts(user.id);
-    setAccount(saved.account);
-    setAi(saved.ai);
-    setLoaded(true);
-    refresh(saved.account, saved.ai);
-  }, [user?.id]);
-
-  useEffect(() => {
-    if (!user || !loaded || !account || !ai) return;
-    saveUserAccounts(user.id, account, ai);
-  }, [account, ai, user, loaded]);
+    if (signedIn === false) { setAccount(null); setAi(null); setQuote(null); setTeam(null); setNickname(""); setMessage(""); }
+    if (signedIn) loadAccount();
+  }, [signedIn]);
 
   async function run(job: () => Promise<void>) {
     setBusy(true);
@@ -73,71 +65,72 @@ export default function Home() {
     setBusy(false);
   }
 
-  // 두 계좌의 보유 종목 시세를 갱신하고 오늘의 총자산을 기록
-  const refresh = (mine: Account, theirs: Account) =>
+  // 로그인 직후: 저장된 계좌를 불러오고 보유 종목 시세를 갱신
+  const loadAccount = () =>
     run(async () => {
-      const symbols = [...new Set([...mine.holdings, ...theirs.holdings].map((h) => h.symbol))];
-      if (!symbols.length) return;
-      const quotes = await Promise.all(symbols.map(getQuote));
-      const mark = (a: Account | null) =>
-        a && snapshot({ ...a, holdings: a.holdings.map((h) => {
-          const q = quotes.find((x) => x.symbol === h.symbol);
-          return q ? { ...h, price: q.price, fx: q.fx } : h;
-        }) }, today());
-      setAccount(mark);
-      setAi(mark);
+      const saved = await api<Books & { nickname: string }>("/api/account");
+      setNickname(saved.nickname);
+      apply(saved);
+      apply(await api<Books>("/api/refresh", {}).catch(() => saved));
     });
 
+  const refresh = () => run(async () => apply(await api<Books>("/api/refresh", {})));
+
+  // 분석과 AI 계좌 거래는 서버가 처리하고, 화면은 그 결과를 차례로 보여 준다
   const analyze = () =>
     run(async () => {
       try {
-        const symbol: string = quote.symbol;
-        const [index, indexName] = symbol.endsWith(".KS") ? ["^KS11", "코스피"] : symbol.endsWith(".KQ") ? ["^KQ11", "코스닥"] : ["^GSPC", "S&P 500"];
-        const closes = (q: any) => q.candles.map((c: any) => c.close);
         setTeam({ step: 0, reports: [] });
-        const latest = await getQuote(symbol);
-        const chart = chartAgent(closes(latest));
+        const r = await api<Books & { quote: any; reports: any[]; verdict: any; note: string }>("/api/analyze", { symbol: quote.symbol });
+        const [chart, finance, market] = r.reports;
         await pause();
         setTeam({ step: 1, reports: [chart] });
-        const res = await fetch(`/api/finance?symbol=${encodeURIComponent(symbol)}`).then((r) => r.json());
-        const finance = financeAgent(res.finance);
-        if (res.source) finance.reasons.push(`출처: ${res.source}`);
-        else if (res.error) finance.reasons.push(res.error);
         await pause();
         setTeam({ step: 2, reports: [chart, finance] });
-        const market = await getQuote(index).then((q) => marketAgent(closes(q), indexName), () => marketAgent([], indexName));
         await pause();
         setTeam({ step: 3, reports: [chart, finance, market] });
-        const final = leader(chart, finance, market);
         await pause();
-        const traded = aiTrade(ai!, latest, final.verdict);
-        setAi(snapshot(traded.account, today()));
-        setAccount((a) => a && snapshot(a, today()));
-        setQuote(latest);
-        setTeam({ step: 4, reports: [chart, finance, market, final], verdict: final.verdict, note: traded.note });
+        apply(r);
+        setQuote(r.quote);
+        setTeam({ step: 4, reports: r.reports, verdict: r.verdict, note: r.note });
       } catch (e) {
         setTeam(null);
         throw e;
       }
     });
 
-  const load = (symbol: string) => run(async () => { setQuote(await getQuote(symbol)); setTeam(null); });
+  const pickSymbol = (symbol: string) => run(async () => { setQuote(await getQuote(symbol)); setTeam(null); });
 
-  // 체결 직전에 시세를 다시 가져와서 그 가격으로 체결
+  // 체결 가격은 서버가 가져온 시세로 정해진다
   const trade = (side: "buy" | "sell") =>
     run(async () => {
-      const q = await getQuote(quote.symbol);
-      const next = snapshot(order(account!, side, q, Number(qty)), today());
-      setAccount(next);
-      setQuote(q);
-      setMessage(`${q.name} ${qty}주 ${side === "buy" ? "매수" : "매도"} 체결 (${price(q.price, q.currency)})`);
+      const r = await api<Books & { quote: any }>("/api/trade", { symbol: quote.symbol, side, qty: Number(qty) });
+      apply(r);
+      setQuote(r.quote);
+      setMessage(`${r.quote.name} ${qty}주 ${side === "buy" ? "매수" : "매도"} 체결 (${price(r.quote.price, r.quote.currency)})`);
+    });
+
+  const resetAll = () =>
+    run(async () => {
+      if (!confirm("내 계좌와 AI 계좌를 모두 처음 상태로 되돌릴까요?")) return;
+      apply(await api<Books>("/api/reset", {}));
+      setTeam(null);
     });
 
   const curve = useMemo(() => (account?.history ?? []).map((h) => ({ time: h.date, value: h.total })), [account?.history]);
   const aiCurve = useMemo(() => (ai?.history ?? []).map((h) => ({ time: h.date, value: h.total })), [ai?.history]);
-  if (!authReady) return null;
-  if (!user) return <AuthPanel onAuth={setUser} />;
-  if (!account || !ai) return null;
+  if (signedIn === null) return null;
+  if (!signedIn) return <AuthPanel />;
+  if (!account || !ai) {
+    return (
+      <main className="auth-wrap">
+        <section className="auth">
+          <p role="status">{busy ? "계좌를 불러오는 중..." : message || "계좌를 불러오지 못했어요."}</p>
+          {!busy && <div className="chips"><button onClick={loadAccount}>다시 시도</button><button className="ghost" onClick={() => supabase().auth.signOut()}>로그아웃</button></div>}
+        </section>
+      </main>
+    );
+  }
   const rate = (a: Account) => (totalValue(a) / START_CASH - 1) * 100;
 
   const total = totalValue(account);
@@ -153,22 +146,22 @@ export default function Home() {
     <>
       <header className="top">
         <h1>모의투자</h1>
-        <Search disabled={busy} onPick={load} />
+        <Search disabled={busy} onPick={pickSymbol} />
         <div className="asset">
           <span>총자산</span><b>{won(total)}</b>
-          <em className={tone(gain)}>{signed(gain)} ({rate(account).toFixed(2)}%)</em>
+          <em className={tone(gain)}>{signed(gain)} ({pct(rate(account))}%)</em>
         </div>
         <div className="who">
-          <span>{user.nickname}</span>
-          <button className="ghost" disabled={busy} onClick={() => { signOutAccount(); setUser(null); }}>로그아웃</button>
+          <span>{nickname}</span>
+          <button className="ghost" disabled={busy} onClick={() => supabase().auth.signOut()}>로그아웃</button>
         </div>
       </header>
 
       <main>
         <nav className="chips">
-          {PRESETS.map(([code, name]) => <button key={code} disabled={busy} className={quote?.symbol === code ? "on" : ""} onClick={() => load(code)}>{name}</button>)}
-          <button className="ghost" disabled={busy} onClick={() => refresh(account, ai)}>시세 새로고침</button>
-          <button className="ghost" disabled={busy} onClick={() => { if (confirm("내 계좌와 AI 계좌를 모두 처음 상태로 되돌릴까요?")) { setAccount(emptyAccount()); setAi(emptyAccount()); setTeam(null); setMessage(""); } }}>계좌 초기화</button>
+          {PRESETS.map(([code, name]) => <button key={code} disabled={busy} className={quote?.symbol === code ? "on" : ""} onClick={() => pickSymbol(code)}>{name}</button>)}
+          <button className="ghost" disabled={busy} onClick={refresh}>시세 새로고침</button>
+          <button className="ghost" disabled={busy} onClick={resetAll}>계좌 초기화</button>
         </nav>
         <p role="status" className="message">{busy ? "처리 중..." : message}</p>
 
@@ -214,13 +207,13 @@ export default function Home() {
             <section>
               <h2>나 vs AI 팀</h2>
               <div className="versus">
-                <div><span>나</span><b className={tone(rate(account))}>{rate(account).toFixed(2)}%</b><small>{won(totalValue(account))}</small></div>
-                <div><span>AI 팀</span><b className={tone(rate(ai))}>{rate(ai).toFixed(2)}%</b><small>{won(totalValue(ai))}</small></div>
+                <div><span>나</span><b className={tone(rate(account))}>{pct(rate(account))}%</b><small>{won(totalValue(account))}</small></div>
+                <div><span>AI 팀</span><b className={tone(rate(ai))}>{pct(rate(ai))}%</b><small>{won(totalValue(ai))}</small></div>
               </div>
               {ai.holdings.length ? (
                 <div className="chips">
                   <small>AI 보유 (눌러서 다시 분석)</small>
-                  {ai.holdings.map((h) => <button key={h.symbol} disabled={busy} onClick={() => load(h.symbol)}>{h.name} {h.qty}주</button>)}
+                  {ai.holdings.map((h) => <button key={h.symbol} disabled={busy} onClick={() => pickSymbol(h.symbol)}>{h.name} {h.qty}주</button>)}
                 </div>
               ) : <small>AI 팀은 아직 보유한 종목이 없어요.</small>}
             </section>
@@ -238,9 +231,9 @@ export default function Home() {
                 const value = h.qty * h.price * h.fx;
                 return (
                   <tr key={h.symbol}>
-                    <td><button className="link" onClick={() => load(h.symbol)}>{h.name}</button></td>
+                    <td><button className="link" onClick={() => pickSymbol(h.symbol)}>{h.name}</button></td>
                     <td>{h.qty}</td><td>{price(h.price, h.currency)}</td><td>{won(value)}</td>
-                    <td className={tone(value - h.cost)}>{signed(value - h.cost)} ({((value / h.cost - 1) * 100).toFixed(2)}%)</td>
+                    <td className={tone(value - h.cost)}>{signed(value - h.cost)} ({pct((value / h.cost - 1) * 100)}%)</td>
                   </tr>
                 );
               })}</tbody>

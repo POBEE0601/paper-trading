@@ -1,7 +1,4 @@
-import { emptyAccount, type Account, type Currency, type Holding, type Trade } from "./portfolio.ts";
-
-const GUEST_KEY = "paper-account-v1";
-const GUEST_AI_KEY = "paper-ai-v1";
+import { type Account, type Currency, type Holding, type Trade } from "./portfolio.ts";
 
 const isCurrency = (v: unknown): v is Currency => v === "KRW" || v === "USD";
 
@@ -41,32 +38,4 @@ export function parseAccount(raw: unknown): Account | null {
     return typeof h.date === "string" && Number.isFinite(total) ? [{ date: h.date, total }] : [];
   });
   return { cash, holdings: holdings as Holding[], trades: trades as Trade[], history };
-}
-
-function readLocal(key: string): Account | null {
-  try { return parseAccount(JSON.parse(localStorage.getItem(key) ?? "null")); } catch { return null; }
-}
-
-function userKey(userId: string, kind: "mine" | "ai") {
-  return `paper-${kind}-v1:${userId}`;
-}
-
-export function loadUserAccounts(userId: string) {
-  const guest = { account: readLocal(GUEST_KEY), ai: readLocal(GUEST_AI_KEY) };
-  const mine = readLocal(userKey(userId, "mine"));
-  const ai = readLocal(userKey(userId, "ai"));
-  if (!mine && (guest.account || guest.ai)) {
-    const account = guest.account ?? emptyAccount();
-    const theirs = guest.ai ?? emptyAccount();
-    saveUserAccounts(userId, account, theirs);
-    localStorage.removeItem(GUEST_KEY);
-    localStorage.removeItem(GUEST_AI_KEY);
-    return { account, ai: theirs };
-  }
-  return { account: mine ?? emptyAccount(), ai: ai ?? emptyAccount() };
-}
-
-export function saveUserAccounts(userId: string, account: Account, ai: Account) {
-  localStorage.setItem(userKey(userId, "mine"), JSON.stringify(account));
-  localStorage.setItem(userKey(userId, "ai"), JSON.stringify(ai));
 }

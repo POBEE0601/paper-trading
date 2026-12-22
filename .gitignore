@@ -1,8 +1,8 @@
 node_modules
 .next
-out
 .vercel
-.env*
-*.log
+.env
+.env.local
+.env.*.local
+*.tsbuildinfo
 .DS_Store
-Thumbs.db

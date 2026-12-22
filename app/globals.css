@@ -70,3 +70,6 @@ th,td { padding:8px 10px; text-align:right; border-bottom:1px solid var(--line);
 .nick-row { display:flex; gap:6px; }
 .nick-row input { flex:1; min-width:0; }
 .nick-row button { white-space:nowrap; }
+.auth-help { display:flex; justify-content:center; gap:16px; }
+.auth .link, .auth-help .link { background:none; border:0; padding:0; color:var(--sub); font-weight:500; }
+.auth .link:hover, .auth-help .link:hover { color:var(--text); }
