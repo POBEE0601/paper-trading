@@ -3,14 +3,15 @@ import { useEffect, useMemo, useState } from "react";
 import Chart from "./components/Chart";
 import AiTeam, { Team } from "./components/AiTeam";
 import Search from "./components/Search";
+import AuthPanel from "./components/AuthPanel";
 import dynamic from "next/dynamic";
 import { aiTrade, chartAgent, financeAgent, leader, marketAgent } from "../lib/analysis";
 import { Account, emptyAccount, order, snapshot, totalValue, START_CASH } from "../lib/portfolio";
+import { currentUser, signOutAccount, type AccountUser } from "../lib/auth";
+import { loadUserAccounts, saveUserAccounts } from "../lib/account-data";
 
 const Office = dynamic(() => import("./components/Office"), { ssr: false, loading: () => <div className="office" /> });
 
-const KEY = "paper-account-v1";
-const AI_KEY = "paper-ai-v1";
 const pause = () => new Promise((r) => setTimeout(r, 3200));
 const PRESETS = [["005930.KS", "삼성전자"], ["000660.KS", "SK하이닉스"], ["035420.KS", "NAVER"], ["NVDA", "엔비디아"], ["AAPL", "애플"], ["TSLA", "테슬라"]];
 const won = (n: number) => `${Math.round(n).toLocaleString("ko-KR")}원`;
@@ -27,6 +28,9 @@ async function getQuote(symbol: string) {
 }
 
 export default function Home() {
+  const [user, setUser] = useState<AccountUser | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [account, setAccount] = useState<Account | null>(null);
   const [ai, setAi] = useState<Account | null>(null);
   const [team, setTeam] = useState<Team | null>(null);
@@ -37,22 +41,30 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    let saved = emptyAccount();
-    try { saved = JSON.parse(localStorage.getItem(KEY) ?? "null") ?? saved; } catch {}
-    let savedAi = emptyAccount();
-    try { savedAi = JSON.parse(localStorage.getItem(AI_KEY) ?? "null") ?? savedAi; } catch {}
-    setAccount(saved);
-    setAi(savedAi);
-    refresh(saved, savedAi);
+    setUser(currentUser());
+    setAuthReady(true);
   }, []);
 
   useEffect(() => {
-    if (account) localStorage.setItem(KEY, JSON.stringify(account));
-  }, [account]);
+    if (!user) {
+      setAccount(null);
+      setAi(null);
+      setQuote(null);
+      setTeam(null);
+      setLoaded(false);
+      return;
+    }
+    const saved = loadUserAccounts(user.id);
+    setAccount(saved.account);
+    setAi(saved.ai);
+    setLoaded(true);
+    refresh(saved.account, saved.ai);
+  }, [user?.id]);
 
   useEffect(() => {
-    if (ai) localStorage.setItem(AI_KEY, JSON.stringify(ai));
-  }, [ai]);
+    if (!user || !loaded || !account || !ai) return;
+    saveUserAccounts(user.id, account, ai);
+  }, [account, ai, user, loaded]);
 
   async function run(job: () => Promise<void>) {
     setBusy(true);
@@ -123,6 +135,8 @@ export default function Home() {
 
   const curve = useMemo(() => (account?.history ?? []).map((h) => ({ time: h.date, value: h.total })), [account?.history]);
   const aiCurve = useMemo(() => (ai?.history ?? []).map((h) => ({ time: h.date, value: h.total })), [ai?.history]);
+  if (!authReady) return null;
+  if (!user) return <AuthPanel onAuth={setUser} />;
   if (!account || !ai) return null;
   const rate = (a: Account) => (totalValue(a) / START_CASH - 1) * 100;
 
@@ -143,6 +157,10 @@ export default function Home() {
         <div className="asset">
           <span>총자산</span><b>{won(total)}</b>
           <em className={tone(gain)}>{signed(gain)} ({rate(account).toFixed(2)}%)</em>
+        </div>
+        <div className="who">
+          <span>{user.nickname}</span>
+          <button className="ghost" disabled={busy} onClick={() => { signOutAccount(); setUser(null); }}>로그아웃</button>
         </div>
       </header>
 
