@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { checkIn, claimMission, dayBefore, emptyGame, gameView, parseGame, REWARDS, rollDay } from "./game.ts";
+import { checkIn, checkXmas, claimMission, dayBefore, emptyGame, gameView, parseGame, REWARDS, rollDay } from "./game.ts";
 
 test("출석은 하루에 한 번이고 연속이면 보상이 늘어난다", () => {
   let g = emptyGame();
@@ -43,8 +43,9 @@ test("날이 바뀌면 분석 표시가 지워진다", () => {
 });
 
 test("망가진 저장값도 안전하게 읽는다", () => {
-  assert.deepEqual(parseGame({}), emptyGame());
-  assert.deepEqual(parseGame(null), emptyGame());
+  assert.equal(parseGame({}).coins, 0);
+  assert.equal(parseGame(null).looks.wear.length, 4);
+  assert.deepEqual(parseGame({}).xmas, []);
   assert.equal(parseGame({ coins: -5, streak: "x", claimed: [1, "trade"] }).coins, 0);
   assert.deepEqual(parseGame({ claimed: [1, "trade"] }).claimed, ["trade"]);
 });
@@ -58,4 +59,19 @@ test("화면용 요약: 출석 전/후", () => {
   assert.equal(v.checkedToday, true); assert.equal(v.stamped, 2); assert.equal(v.nextReward, 0);
   assert.equal(v.missions[0].done, true); assert.equal(v.missions[1].done, false);
   assert.equal(gameView(g, "2026-12-05", false).stamped, 0); // 연속이 끊김
+});
+
+test("크리스마스 특별 출석은 24~26일에만, 사흘을 채우면 산타 모자를 준다", () => {
+  assert.throws(() => checkXmas(emptyGame(), "2026-12-23"), /24일/);
+  let g = emptyGame();
+  let r = checkXmas(g, "2026-12-24"); g = r.game;
+  assert.equal(r.reward, 30); assert.equal(r.cash, 1_000_000); assert.equal(r.gift, false);
+  assert.throws(() => checkXmas(g, "2026-12-24"), /이미 특별/);
+  g = checkXmas(g, "2026-12-25").game;
+  r = checkXmas(g, "2026-12-26");
+  assert.equal(r.reward, 80); assert.equal(r.cash, 3_000_000); assert.equal(r.gift, true);
+  assert.ok(r.game.looks.owned.includes("acc-santa"));
+  assert.equal(r.game.coins, 160);
+  const v = gameView(r.game, "2026-12-26", false);
+  assert.equal(v.xmas.complete, true); assert.equal(v.holiday, "christmas");
 });

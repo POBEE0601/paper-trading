@@ -5,6 +5,8 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { createPerson, pose, type Person } from "./person";
 import { buildRoom, DESKS, SEAT_Z, AISLE_Z, SPOTS } from "./room";
 import type { Team } from "./AiTeam";
+import { lookOf, type Wear } from "../../lib/looks";
+import type { Holiday } from "../../lib/holiday";
 
 type Candle = { open: number; high: number; low: number; close: number };
 type Actor = Person & {
@@ -13,19 +15,22 @@ type Actor = Person & {
 };
 
 const NAMES = ["차트 담당", "재무 담당", "시황 담당", "팀장"];
-const LOOKS = [
-  { shirt: "#6366f1", hair: "#4a2f1f", skin: "#f2c5a0", style: "short" },
-  { shirt: "#0d9488", hair: "#1c1c22", skin: "#e8b58f", style: "bob" },
-  { shirt: "#d97706", hair: "#7a4a22", skin: "#f6cfae", style: "curly" },
-  { shirt: "#be123c", hair: "#2b2b33", skin: "#dda77f", style: "bun" },
-] as const;
+const SKIN = ["#f2c5a0", "#e8b58f", "#f6cfae", "#dda77f"];
+const FALLBACK: Wear[] = [
+  { hair: "hair-short", shirt: "shirt-indigo", pants: "pants-slate", acc: "acc-none" },
+  { hair: "hair-bob", shirt: "shirt-teal", pants: "pants-slate", acc: "acc-none" },
+  { hair: "hair-curly", shirt: "shirt-amber", pants: "pants-slate", acc: "acc-none" },
+  { hair: "hair-bun", shirt: "shirt-rose", pants: "pants-slate", acc: "acc-none" },
+];
 const pick = <T,>(a: readonly T[]) => a[Math.floor(Math.random() * a.length)];
 
-export default function Office({ team, candles, title }: { team: Team | null; candles?: Candle[]; title?: string }) {
+export default function Office({ team, candles, title, looks, holiday }: { team: Team | null; candles?: Candle[]; title?: string; looks?: Wear[]; holiday?: Holiday | null }) {
   const host = useRef<HTMLDivElement>(null);
   const tags = useRef<(HTMLDivElement | null)[]>([]);
-  const props = useRef({ team, candles, title });
-  props.current = { team, candles, title };
+  const wear = looks?.length === 4 ? looks : FALLBACK;
+  const props = useRef({ team, candles, title, wear, holiday: holiday ?? null });
+  props.current = { team, candles, title, wear, holiday: holiday ?? null };
+  const lookKey = wear.map((w) => `${w.hair}${w.shirt}${w.pants}${w.acc}`).join("|") + (holiday ?? "");
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -52,9 +57,9 @@ export default function Office({ team, candles, title }: { team: Team | null; ca
     sun.shadow.mapSize.set(2048, 2048);
     scene.add(sun);
 
-    const room = buildRoom(scene);
-    const actors: Actor[] = LOOKS.map((look, i) => {
-      const p = createPerson(look) as Actor;
+    const room = buildRoom(scene, props.current.holiday);
+    const actors: Actor[] = props.current.wear.map((w, i) => {
+      const p = createPerson({ ...lookOf(w), skin: SKIN[i] }) as Actor;
       p.root.position.set(DESKS[i], 0, SEAT_Z);
       Object.assign(p, { path: [], face: 0, action: "sitType", job: "", until: 0, wait: 2 + i * 1.7, say: "", sayUntil: 0 });
       scene.add(p.root);
@@ -177,7 +182,7 @@ export default function Office({ team, candles, title }: { team: Team | null; ca
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, []);
+  }, [lookKey]);
 
   if (failed) return <p className="empty">이 브라우저에서는 3D 화면(WebGL)을 사용할 수 없어요.</p>;
   return (
@@ -185,7 +190,7 @@ export default function Office({ team, candles, title }: { team: Team | null; ca
       {NAMES.map((n, i) => (
         <div key={n} ref={(d) => { tags.current[i] = d; }} className="tag">
           <span className="say" hidden />
-          <span className="name" style={{ background: LOOKS[i].shirt }}>{n}</span>
+          <span className="name" style={{ background: lookOf(wear[i]).shirt }}>{n}</span>
         </div>
       ))}
     </div>

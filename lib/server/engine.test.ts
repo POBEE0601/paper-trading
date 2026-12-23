@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { attend, claim, analyze, changePassword, findLoginId, getAccount, ranking, refresh, requestPasswordReset, reset, seasonTrades, signUp, trade, type Deps, type State } from "./engine.ts";
+import { attend, attendXmas, buyLook, cancelReserve, claim, analyze, changePassword, findLoginId, getAccount, ranking, refresh, requestPasswordReset, reserveSell, reset, seasonTrades, signUp, trade, wearLook, type Deps, type State } from "./engine.ts";
 import { UserError } from "./errors.ts";
 import { emptyGame } from "../game.ts";
 import { emptyAccount, START_CASH, totalValue } from "../portfolio.ts";
@@ -298,4 +298,49 @@ test("계좌를 초기화해도 코인은 남는다", async () => {
   await attend(deps, "u1");
   const after = await reset(deps, "u1");
   assert.equal(after.game.coins, 10);
+});
+
+test("크리스마스 특별 출석과 상점 구매는 서버가 코인을 다룬다", async () => {
+  const { deps } = fakeDeps({ today: () => "2026-12-25" });
+  await attend(deps, "u1");
+  const x = await attendXmas(deps, "u1");
+  assert.equal(x.reward, 50);
+  assert.equal(x.cash, 5_000_000);
+  assert.equal(x.account.cash, START_CASH + 5_000_000);
+  await assert.rejects(attendXmas(deps, "u1"), /이미 특별/);
+  const bought = await buyLook(deps, "u1", { id: "acc-glasses" });
+  assert.equal(bought.game.coins, 10 + 50 - 30);
+  const worn = await wearLook(deps, "u1", { member: 0, id: "acc-glasses" });
+  assert.equal(worn.game.looks.wear[0].acc, "acc-glasses");
+});
+
+test("크리스마스 현금 선물은 시즌 수익률을 올리지 않는다", async () => {
+  const { deps, rows } = fakeDeps({ today: () => "2026-12-24" });
+  await attendXmas(deps, "u1");
+  assert.equal(rows.get("u1")!.account.cash, START_CASH + 1_000_000);
+  assert.equal(rows.get("u1")!.seasonStart, START_CASH + 1_000_000);
+  assert.equal((await ranking(deps, "u1")).me.pct, 0);
+});
+
+test("예약 매도는 목표가에 닿으면 새로고침 때 체결된다", async () => {
+  const prices = { "005930.KS": 100_000, "^KS11": 2500 } as Record<string, number>;
+  const { deps } = fakeDeps({ prices });
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 10 });
+  const reserved = await reserveSell(deps, "u1", { symbol: "005930.KS", qty: 4, target: 110_000 });
+  assert.equal(reserved.account.orders.length, 1);
+  await assert.rejects(() => trade(deps, "u1", { symbol: "005930.KS", side: "sell", qty: 7 }), /예약/);
+  prices["005930.KS"] = 111_000;
+  deps.quote = async (s) => ({ symbol: s, name: s, currency: "KRW", price: prices[s], fx: 1, time: 0, candles: [] });
+  const after = await refresh(deps, "u1");
+  assert.equal(after.account.orders.length, 0);
+  assert.equal(after.account.holdings[0].qty, 6);
+  assert.ok(after.filled.length);
+});
+
+test("예약은 취소할 수 있다", async () => {
+  const { deps } = fakeDeps();
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 5 });
+  const reserved = await reserveSell(deps, "u1", { symbol: "005930.KS", qty: 2, target: 200_000 });
+  const cancelled = await cancelReserve(deps, "u1", { id: reserved.account.orders[0].id });
+  assert.equal(cancelled.account.orders.length, 0);
 });

@@ -1,6 +1,7 @@
 import type { Viewport } from "next";
 import "./globals.css";
 import Splash from "./components/Splash";
+import { HOLIDAY_SCRIPT } from "../lib/holiday";
 
 export const metadata = { title: "가상투자 연습장" };
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", colorScheme: "dark light" };
@@ -14,6 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <head>
         <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;500;600;700&display=swap" />
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+        <script dangerouslySetInnerHTML={{ __html: HOLIDAY_SCRIPT }} />
       </head>
       <body><Splash />{children}</body>
     </html>

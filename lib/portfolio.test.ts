@@ -24,3 +24,10 @@ test("현금·수량 초과 주문 거부", () => {
   assert.throws(() => order(emptyAccount(), "sell", kr, 1));
   assert.throws(() => order(emptyAccount(), "buy", kr, 1.5));
 });
+
+test("예약 매도로 묶인 수량은 바로 팔 수 없다", () => {
+  const held = order(emptyAccount(), "buy", kr, 10);
+  const reserved = { ...held, orders: [{ id: "r1", symbol: kr.symbol, name: "A", qty: 6, target: 120_000, currency: "KRW" as const, at: 1 }] };
+  assert.throws(() => order(reserved, "sell", kr, 5), /예약/);
+  assert.equal(order(reserved, "sell", kr, 4).holdings[0].qty, 6);
+});

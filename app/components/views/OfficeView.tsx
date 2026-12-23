@@ -2,15 +2,18 @@ import dynamic from "next/dynamic";
 import AiTeam, { Team } from "../AiTeam";
 import { Account, totalValue, START_CASH } from "../../../lib/portfolio";
 import { won, price, pct, tone } from "../../../lib/format";
+import type { Wear } from "../../../lib/looks";
+import type { Holiday } from "../../../lib/holiday";
 
 const Office = dynamic(() => import("../Office"), { ssr: false, loading: () => <div className="office" /> });
 
 type Props = {
   team: Team | null; quote: any; ai: Account; busy: boolean;
+  looks: Wear[]; holiday: Holiday | null;
   onAnalyze: () => void; onSearch: () => void; onPick: (symbol: string) => void;
 };
 
-export default function OfficeView({ team, quote, ai, busy, onAnalyze, onSearch, onPick }: Props) {
+export default function OfficeView({ team, quote, ai, busy, looks, holiday, onAnalyze, onSearch, onPick }: Props) {
   const rate = (totalValue(ai) / START_CASH - 1) * 100;
   return (
     <>
@@ -21,7 +24,7 @@ export default function OfficeView({ team, quote, ai, busy, onAnalyze, onSearch,
             ? <button className="run" disabled={busy} onClick={onAnalyze}>{quote.name} 분석 맡기기</button>
             : <button className="run" disabled={busy} onClick={onSearch}>분석할 종목 고르기</button>}
         </div>
-        <Office team={team} candles={quote?.candles} title={quote ? `${quote.name}  ${price(quote.price, quote.currency)}` : undefined} />
+        <Office team={team} candles={quote?.candles} title={quote ? `${quote.name}  ${price(quote.price, quote.currency)}` : undefined} looks={looks} holiday={holiday} />
         <small>끌어서 사무실을 돌려볼 수 있어요.</small>
         <p role="status" className="note">{team?.note}</p>
         <AiTeam team={team} />

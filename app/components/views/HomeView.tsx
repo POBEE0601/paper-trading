@@ -3,9 +3,9 @@ import { Account, totalValue, START_CASH } from "../../../lib/portfolio";
 import { won, signed, pct, tone } from "../../../lib/format";
 import { maskNickname } from "../../../lib/nickname";
 
-type Props = { nickname: string; account: Account; ai: Account; board: any; coins: number; curve: any[]; aiCurve: any[] };
+type Props = { nickname: string; account: Account; ai: Account; board: any; coins: number; curve: any[]; aiCurve: any[]; holiday: string | null; holidayLabel: string; xmasVisible: boolean };
 
-export default function HomeView({ nickname, account, ai, board, coins, curve, aiCurve }: Props) {
+export default function HomeView({ nickname, account, ai, board, coins, curve, aiCurve, holiday, holidayLabel, xmasVisible }: Props) {
   const rate = (a: Account) => (totalValue(a) / START_CASH - 1) * 100;
   const total = totalValue(account);
   const gain = total - START_CASH;
@@ -13,6 +13,15 @@ export default function HomeView({ nickname, account, ai, board, coins, curve, a
 
   return (
     <>
+      {(holiday || xmasVisible) && (
+        <section className="hero season-banner">
+          <small>{holiday ? `${holidayLabel} 분위기` : "크리스마스 예고"}</small>
+          <p>{holiday === "christmas" ? "트리와 산타 모자로 사무실이 크리스마스 분위기예요. 특별 출석으로 추가 코인을 받아 보세요."
+            : holiday === "yearend" ? "한 해를 마무리하는 연말 분위기로 바뀌었어요. 새해 상품도 상점에서 볼 수 있어요."
+            : holiday === "newyear" ? "새해 분위기예요. 올해도 가상 투자로 천천히 연습해 보세요."
+            : "내일부터 26일까지 크리스마스 특별 출석과 시즌 꾸미기가 열려요."}</p>
+        </section>
+      )}
       <section className="hero">
         <small>{nickname}님의 총자산</small>
         <p className="big">{won(total)}</p>

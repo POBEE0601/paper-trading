@@ -6,10 +6,17 @@ export const SELL_TAX = { KRW: 0.002, USD: 0 };
 export type Currency = "KRW" | "USD";
 export type Holding = { symbol: string; name: string; currency: Currency; qty: number; cost: number; price: number; fx: number };
 export type Trade = { at: number; side: "buy" | "sell"; symbol: string; name: string; qty: number; price: number; currency: Currency; amount: number; profit?: number };
-export type Account = { cash: number; holdings: Holding[]; trades: Trade[]; history: { date: string; total: number }[] };
+export type Reserve = { id: string; symbol: string; name: string; qty: number; target: number; currency: Currency; at: number };
+export type Account = { cash: number; holdings: Holding[]; trades: Trade[]; history: { date: string; total: number }[]; orders: Reserve[] };
 export type Quote = { symbol: string; name: string; currency: Currency; price: number; fx: number };
 
-export const emptyAccount = (): Account => ({ cash: START_CASH, holdings: [], trades: [], history: [] });
+export const emptyAccount = (): Account => ({ cash: START_CASH, holdings: [], trades: [], history: [], orders: [] });
+
+export const reservedQty = (a: Account, symbol: string) =>
+  (a.orders ?? []).filter((o) => o.symbol === symbol).reduce((s, o) => s + o.qty, 0);
+
+export const freeQty = (a: Account, symbol: string) =>
+  (a.holdings.find((h) => h.symbol === symbol)?.qty ?? 0) - reservedQty(a, symbol);
 
 export const totalValue = (a: Account) =>
   a.cash + a.holdings.reduce((s, h) => s + h.qty * h.price * h.fx, 0);
@@ -30,6 +37,7 @@ export function order(a: Account, side: "buy" | "sell", q: Quote, qty: number, a
     return { ...a, cash: a.cash - amount, holdings: [...others, next], trades: [{ ...base, amount }, ...a.trades] };
   }
   if (!held || held.qty < qty) throw new Error("보유 수량이 부족합니다.");
+  if (freeQty(a, q.symbol) < qty) throw new Error("예약 매도로 묶어 둔 수량이 있어요. 예약을 취소하거나 남은 수량만 파세요.");
   const amount = Math.round(gross - fee - gross * SELL_TAX[q.currency]);
   const sold = (held.cost * qty) / held.qty;
   const rest = held.qty - qty;

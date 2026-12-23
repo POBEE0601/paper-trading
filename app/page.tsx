@@ -12,8 +12,10 @@ import HomeView from "./components/views/HomeView";
 import StockView from "./components/views/StockView";
 import OfficeView from "./components/views/OfficeView";
 import ShopView from "./components/views/ShopView";
+import HolidayFx from "./components/HolidayFx";
 import { Account } from "../lib/portfolio";
 import type { GameView } from "../lib/game";
+import { holidayOf } from "../lib/holiday";
 import { price } from "../lib/format";
 import { api, supabase, supabaseConfigured } from "../lib/client";
 
@@ -48,6 +50,7 @@ export default function Home() {
   const { theme, toggle } = useTheme();
 
   const apply = (r: Books) => { setAccount(r.account); setAi(r.ai); setGame(r.game); };
+  const noteFilled = (filled?: string[]) => { if (filled?.length) setMessage(`예약 매도 체결: ${filled.join(", ")}`); };
 
   useEffect(() => {
     const hash = window.location.hash;
@@ -70,13 +73,19 @@ export default function Home() {
   useEffect(() => {
     if (!game || autoShown.current) return;
     autoShown.current = true;
-    if (game.checkedToday) return;
+    if (game.checkedToday && !(game.xmas.open && !game.xmas.checkedToday)) return;
     // 계좌 갱신으로 game이 다시 바뀌어도 타이머가 취소되지 않도록 정리 함수를 두지 않는다
     setTimeout(() => { if (autoShown.current) setDaily(true); }, 2000);
   }, [game]);
 
   // 메뉴를 옮기면 맨 위에서 시작한다
   useEffect(() => { window.scrollTo(0, 0); }, [tab]);
+
+  useEffect(() => {
+    const holiday = game?.holiday ?? holidayOf(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }));
+    if (holiday) document.documentElement.dataset.holiday = holiday;
+    else delete document.documentElement.dataset.holiday;
+  }, [game?.holiday]);
 
   // 홈에서 랭킹을 보는 동안, 거래가 생기면 다시 불러온다
   const tradeCount = account?.trades.length ?? 0;
@@ -102,15 +111,20 @@ export default function Home() {
   // 로그인 직후: 저장된 계좌를 불러오고 보유 종목 시세를 갱신
   const loadAccount = () =>
     run(async () => {
-      const saved = await api<Books & { nickname: string }>("/api/account");
+      const saved = await api<Books & { nickname: string; filled?: string[] }>("/api/account");
       setNickname(saved.nickname);
       apply(saved);
-      apply(await api<Books>("/api/refresh", {}).catch(() => saved));
+      noteFilled(saved.filled);
+      const refreshed = await api<Books & { filled?: string[] }>("/api/refresh", {}).catch(() => saved);
+      apply(refreshed);
+      noteFilled(refreshed.filled);
     });
 
   const refresh = () =>
     run(async () => {
-      apply(await api<Books>("/api/refresh", {}));
+      const r = await api<Books & { filled?: string[] }>("/api/refresh", {});
+      apply(r);
+      noteFilled(r.filled);
       if (quote) setQuote(await getQuote(quote.symbol));
     });
 
@@ -161,6 +175,35 @@ export default function Home() {
       setMessage(`출석 완료! 코인 +${r.reward}`);
     });
 
+  const attendXmas = () =>
+    run(async () => {
+      const r = await api<Books & { reward: number; cash: number; gift: boolean }>("/api/xmas", {});
+      apply(r);
+      const cash = `${(r.cash / 10_000).toLocaleString("ko-KR")}만 원`;
+      setMessage(r.gift ? `특별 출석 완료! 코인 +${r.reward}, ${cash}, 산타 모자를 받았어요` : `특별 출석 완료! 코인 +${r.reward}, ${cash}`);
+    });
+
+  const buy = (id: string) =>
+    run(async () => {
+      const r = await api<Books & { name: string }>("/api/shop", { id });
+      apply(r);
+      setMessage(`${r.name}을(를) 샀어요`);
+    });
+
+  const wear = (member: number, id: string) =>
+    run(async () => { apply(await api<Books>("/api/shop", { wear: true, member, id })); });
+
+  const reserve = (qty: number, target: number) =>
+    run(async () => {
+      const r = await api<Books & { quote: any }>("/api/reserve", { symbol: quote.symbol, qty, target });
+      apply(r);
+      setQuote(r.quote);
+      setMessage(`${r.quote.name} ${qty}주 예약 매도 (${price(target, r.quote.currency)} 이상)`);
+    });
+
+  const cancelReserve = (id: string) =>
+    run(async () => { apply(await api<Books>("/api/reserve", { cancel: true, id })); setMessage("예약을 취소했어요"); });
+
   const claim = (id: string) =>
     run(async () => {
       const r = await api<Books & { reward: number }>("/api/mission", { id });
@@ -179,7 +222,7 @@ export default function Home() {
   const curve = useMemo(() => (account?.history ?? []).map((h) => ({ time: h.date, value: h.total })), [account?.history]);
   const aiCurve = useMemo(() => (ai?.history ?? []).map((h) => ({ time: h.date, value: h.total })), [ai?.history]);
   if (signedIn === null) return null;
-  if (!signedIn) return <AuthPanel />;
+  if (!signedIn) return <><HolidayFx holiday={holidayOf(new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }))} /><AuthPanel /></>;
   if (!account || !ai || !game) {
     return (
       <main className="auth-wrap">
@@ -212,15 +255,16 @@ export default function Home() {
       </header>
 
       <main>
-        {tab === "home" && <HomeView nickname={nickname} account={account} ai={ai} board={board} coins={game.coins} curve={curve} aiCurve={aiCurve} />}
-        {tab === "stock" && <StockView quote={quote} account={account} busy={busy} onPick={pickSymbol} onTrade={trade} onRefresh={refresh} onSearch={() => setSearching(true)} />}
-        {tab === "office" && <OfficeView team={team} quote={quote} ai={ai} busy={busy} onAnalyze={analyze} onSearch={() => setSearching(true)} onPick={pickSymbol} />}
-        {tab === "shop" && <ShopView coins={game.coins} onDaily={() => setDaily(true)} />}
+        {tab === "home" && <HomeView nickname={nickname} account={account} ai={ai} board={board} coins={game.coins} curve={curve} aiCurve={aiCurve} holiday={game.holiday} holidayLabel={game.holidayLabel} xmasVisible={game.xmas.visible} />}
+        {tab === "stock" && <StockView quote={quote} account={account} busy={busy} onPick={pickSymbol} onTrade={trade} onRefresh={refresh} onSearch={() => setSearching(true)} onReserve={reserve} onCancel={cancelReserve} />}
+        {tab === "office" && <OfficeView team={team} quote={quote} ai={ai} busy={busy} looks={game.looks.wear} holiday={game.holiday} onAnalyze={analyze} onSearch={() => setSearching(true)} onPick={pickSymbol} />}
+        {tab === "shop" && <ShopView game={game} busy={busy} onDaily={() => setDaily(true)} onBuy={buy} onWear={wear} />}
       </main>
 
       {(busy || message) && <p role="status" className="toast">{busy ? "처리 중..." : message}</p>}
       <Dock tab={tab} onChange={setTab} away={searching} />
-      <Daily game={game} open={daily} busy={busy} onOpen={() => setDaily(true)} onClose={() => setDaily(false)} onAttend={attend} onClaim={claim} />
+      <HolidayFx holiday={game.holiday} />
+      <Daily game={game} open={daily} busy={busy} onOpen={() => setDaily(true)} onClose={() => setDaily(false)} onAttend={attend} onClaim={claim} onXmas={attendXmas} />
       <MyPage open={mypage} onClose={() => setMypage(false)} nickname={nickname} email={email} account={account} ai={ai} coins={game.coins} busy={busy} onReset={resetAll} onLogout={() => supabase().auth.signOut()} />
     </>
   );

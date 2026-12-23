@@ -1,7 +1,8 @@
 // 서버에서 계좌를 바꾸는 모든 로직. 외부 서비스(DB, 시세)는 deps로 받아 테스트할 수 있게 한다.
 import { aiTrade, chartAgent, financeAgent, leader, marketAgent, type Report, type Verdict } from "../analysis.ts";
-import { emptyAccount, order, snapshot, totalValue, type Account } from "../portfolio.ts";
-import { checkIn, claimMission, dayStartMs, gameView, rollDay, type Game } from "../game.ts";
+import { emptyAccount, freeQty, order, snapshot, totalValue, type Account, type Reserve } from "../portfolio.ts";
+import { checkIn, checkXmas, claimMission, dayStartMs, gameView, rollDay, type Game } from "../game.ts";
+import { buyItem, equipItem } from "../looks.ts";
 import { MIN_TRADES, seasonLabel, seasonStartMs } from "../season.ts";
 import { NICKNAME_RULE, maskNickname, normalizeNickname, validEmail, validNickname } from "../nickname.ts";
 import { UserError } from "./errors.ts";
@@ -132,22 +133,58 @@ export async function changePassword(deps: Deps, userId: string, body: any) {
   return { ok: true };
 }
 
+async function quotesOf(deps: Deps, symbols: string[]) {
+  const unique = [...new Set(symbols)];
+  const rows = await Promise.all(unique.map((s) => deps.quote(s).then((q) => q, () => null)));
+  return rows.filter((q): q is ServerQuote => Boolean(q));
+}
+
+// 목표가에 닿은 예약 매도를 서버 시세로 체결한다. 앱을 열거나 새로고침할 때 확인한다.
+async function fillReserves(deps: Deps, userId: string) {
+  const state = await current(deps, userId);
+  const pending = state.account.orders ?? [];
+  if (!pending.length) return { state, filled: [] as string[] };
+  const quotes = await quotesOf(deps, pending.map((o) => o.symbol));
+  const filled: string[] = [];
+  const next = await commit(deps, userId, (s) => {
+    filled.length = 0;
+    const day = deps.today();
+    let account = s.account;
+    const remain: Reserve[] = [];
+    const list = s.account.orders ?? [];
+    for (let i = 0; i < list.length; i++) {
+      const o = list[i];
+      const q = quotes.find((x) => x.symbol === o.symbol);
+      if (!q || q.price < o.target) { remain.push(o); continue; }
+      const unlocked = { ...account, orders: [...remain, ...list.slice(i + 1)] };
+      try {
+        account = order(unlocked, "sell", q, o.qty);
+        filled.push(`${o.name} ${o.qty}주`);
+      } catch { remain.push(o); }
+    }
+    return { account: snapshot({ ...account, orders: remain }, day), ai: s.ai };
+  });
+  return { state: next, filled };
+}
+
 export async function getAccount(deps: Deps, userId: string) {
-  const [state, nickname] = await Promise.all([current(deps, userId), deps.admin.nicknameOf(userId)]);
-  return { nickname: nickname ?? "", ...view(state, deps) };
+  const filled = await fillReserves(deps, userId);
+  const nickname = await deps.admin.nicknameOf(userId);
+  return { nickname: nickname ?? "", filled: filled.filled, ...view(filled.state, deps) };
 }
 
 // 보유 종목의 현재가를 갱신하고 오늘의 총자산을 기록
 export async function refresh(deps: Deps, userId: string) {
-  const state = await current(deps, userId);
+  const filled = await fillReserves(deps, userId);
+  const state = filled.state;
   const symbols = [...new Set([...state.account.holdings, ...state.ai.holdings].map((h) => h.symbol))];
-  const quotes = await Promise.all(symbols.map((s) => deps.quote(s)));
+  const quotes = await quotesOf(deps, symbols);
   const day = deps.today();
   const mark = (a: Account) => snapshot({ ...a, holdings: a.holdings.map((h) => {
     const q = quotes.find((x) => x.symbol === h.symbol);
     return q ? { ...h, price: q.price, fx: q.fx } : h;
   }) }, day);
-  return view(await commit(deps, userId, (s) => ({ account: mark(s.account), ai: mark(s.ai) })), deps);
+  return { ...view(await commit(deps, userId, (s) => ({ account: mark(s.account), ai: mark(s.ai) })), deps), filled: filled.filled };
 }
 
 export async function trade(deps: Deps, userId: string, body: any) {
@@ -156,6 +193,7 @@ export async function trade(deps: Deps, userId: string, body: any) {
   if (body?.side !== "buy" && body?.side !== "sell") throw new UserError("주문 종류가 올바르지 않아요.");
   const qty = Number(body?.qty);
   if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000_000) throw new UserError("수량은 1 이상의 정수로 입력하세요.");
+  await fillReserves(deps, userId);
   const quote = await deps.quote(symbol); // 가격은 항상 서버가 가져온 값으로 체결
   const day = deps.today();
   const state = await commit(deps, userId, (s) => {
@@ -207,6 +245,75 @@ export async function attend(deps: Deps, userId: string) {
     catch (e) { throw new UserError((e as Error).message, 409); }
   });
   return { ...view(state, deps), reward };
+}
+
+export async function attendXmas(deps: Deps, userId: string) {
+  const day = deps.today();
+  let reward = 0, cash = 0, gift = false;
+  const state = await commit(deps, userId, (s) => {
+    try {
+      const r = checkXmas(s.game, day);
+      reward = r.reward; cash = r.cash; gift = r.gift;
+      const account = snapshot({ ...s.account, cash: s.account.cash + r.cash }, day);
+      // 선물 현금은 투자 수익이 아니므로 시즌 시작 총자산도 같이 올려 랭킹이 부풀지 않게 한다
+      const seasonStart = s.season === deps.season() && s.seasonStart === 0 ? 0
+        : s.season === deps.season() && s.seasonStart > 0 ? s.seasonStart + r.cash
+        : totalValue(s.account) + r.cash;
+      return { account, ai: s.ai, game: r.game, seasonStart };
+    } catch (e) { throw new UserError((e as Error).message, 409); }
+  });
+  return { ...view(state, deps), reward, cash, gift };
+}
+
+export async function buyLook(deps: Deps, userId: string, body: any) {
+  const day = deps.today();
+  let name = "";
+  const state = await commit(deps, userId, (s) => {
+    try {
+      const r = buyItem(s.game.looks, s.game.coins, body?.id, day);
+      name = r.item.name;
+      return { account: s.account, ai: s.ai, game: { ...s.game, coins: r.coins, looks: r.looks } };
+    } catch (e) { throw new UserError((e as Error).message); }
+  });
+  return { ...view(state, deps), name };
+}
+
+export async function wearLook(deps: Deps, userId: string, body: any) {
+  const state = await commit(deps, userId, (s) => {
+    try { return { account: s.account, ai: s.ai, game: { ...s.game, looks: equipItem(s.game.looks, body?.member, body?.id) } }; }
+    catch (e) { throw new UserError((e as Error).message); }
+  });
+  return view(state, deps);
+}
+
+export async function reserveSell(deps: Deps, userId: string, body: any) {
+  const symbol = tradable(body?.symbol);
+  if (symbol.startsWith("^")) throw new UserError("지수는 거래할 수 없어요.");
+  const qty = Number(body?.qty);
+  const target = Number(body?.target);
+  if (!Number.isInteger(qty) || qty < 1 || qty > 1_000_000_000) throw new UserError("수량은 1 이상의 정수로 입력하세요.");
+  if (!Number.isFinite(target) || target <= 0) throw new UserError("예약 가격을 올바르게 입력하세요.");
+  await fillReserves(deps, userId);
+  const quote = await deps.quote(symbol);
+  if (quote.price >= target) throw new UserError("이미 현재가가 목표가 이상이에요. 바로 매도하거나 더 높은 가격을 적어 주세요.");
+  const state = await commit(deps, userId, (s) => {
+    const orders = s.account.orders ?? [];
+    if (orders.length >= 20) throw new UserError("예약은 최대 20개까지예요.");
+    if (freeQty(s.account, symbol) < qty) throw new UserError("예약할 수 있는 보유 수량이 부족해요.");
+    const row: Reserve = { id: `r${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, symbol: quote.symbol, name: quote.name, qty, target, currency: quote.currency, at: Date.now() };
+    return { account: { ...s.account, orders: [row, ...orders] }, ai: s.ai };
+  });
+  return { ...view(state, deps), quote };
+}
+
+export async function cancelReserve(deps: Deps, userId: string, body: any) {
+  const id = String(body?.id ?? "");
+  const state = await commit(deps, userId, (s) => {
+    const orders = s.account.orders ?? [];
+    if (!orders.some((o) => o.id === id)) throw new UserError("그 예약을 찾지 못했어요.");
+    return { account: { ...s.account, orders: orders.filter((o) => o.id !== id) }, ai: s.ai };
+  });
+  return view(state, deps);
 }
 
 // 미션을 끝냈는지는 서버가 계좌 기록으로 다시 확인한다

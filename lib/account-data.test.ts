@@ -14,6 +14,12 @@ test("빈 계좌와 보유 종목을 읽는다", () => {
   });
   assert.equal(parsed?.holdings[0].qty, 2);
   assert.equal(parsed?.history[0].total, 1220);
+  assert.deepEqual(parsed?.orders, []);
+  const withOrder = parseAccount({
+    cash: 1000, holdings: [], trades: [], history: [],
+    orders: [{ id: "r1", symbol: "005930.KS", name: "삼성전자", qty: 2, target: 200000, currency: "KRW", at: 1 }],
+  });
+  assert.equal(withOrder?.orders[0].target, 200000);
 });
 
 test("형식이 깨진 계좌는 버린다", () => {

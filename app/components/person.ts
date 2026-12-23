@@ -20,7 +20,7 @@ const joint = (parent: THREE.Object3D, x: number, y: number, z = 0) => {
 const limb = (parent: THREE.Object3D, color: string, len: number, r: number) =>
   mesh(new THREE.CapsuleGeometry(r, len - r, 4, 10), color, parent, 0, -len / 2, 0);
 
-export function createPerson(look: { shirt: string; hair: string; skin: string; style: "short" | "bob" | "curly" | "bun" }) {
+export function createPerson(look: { shirt: string; hair: string; skin: string; pants?: string; style: "short" | "bob" | "curly" | "bun"; acc?: "none" | "glasses" | "santa" | "antler" | "party"; accColor?: string }) {
   const root = new THREE.Group();
   const hips = joint(root, 0, 0.72);
   const torso = joint(hips, 0, 0);
@@ -38,6 +38,27 @@ export function createPerson(look: { shirt: string; hair: string; skin: string; 
   if (look.style === "bob") for (const x of [-0.22, 0.22]) mesh(new RoundedBoxGeometry(0.1, 0.32, 0.26, 3, 0.05), look.hair, head, x, 0.18, -0.04);
   if (look.style === "bun") mesh(new THREE.SphereGeometry(0.11, 14, 12), look.hair, head, 0, 0.52, -0.1);
   if (look.style === "curly") for (let i = 0; i < 9; i++) mesh(new THREE.SphereGeometry(0.09, 10, 8), look.hair, head, Math.cos(i * 0.7) * 0.18, 0.43 + (i % 2) * 0.04, Math.sin(i * 0.7) * 0.16 - 0.04);
+  const acc = look.acc ?? "none", accColor = look.accColor ?? "#1f2937";
+  if (acc === "glasses") {
+    for (const x of [-0.09, 0.09]) mesh(new THREE.TorusGeometry(0.055, 0.01, 8, 16), accColor, head, x, 0.23, 0.25);
+    mesh(new THREE.BoxGeometry(0.06, 0.012, 0.012), accColor, head, 0, 0.23, 0.25);
+  }
+  if (acc === "santa") {
+    mesh(new THREE.CylinderGeometry(0.27, 0.29, 0.08, 16), "#f8fafc", head, 0, 0.42, 0);
+    const hat = mesh(new THREE.ConeGeometry(0.22, 0.38, 16), accColor, head, 0.04, 0.64, -0.02);
+    hat.rotation.z = -0.25;
+    mesh(new THREE.SphereGeometry(0.06, 10, 8), "#f8fafc", head, 0.16, 0.8, -0.02);
+  }
+  if (acc === "antler") {
+    for (const x of [-0.12, 0.12]) {
+      mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.22, 8), accColor, head, x, 0.52, -0.02);
+      mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.12, 8), accColor, head, x * 1.6, 0.6, -0.02).rotation.z = x > 0 ? -0.7 : 0.7;
+    }
+  }
+  if (acc === "party") {
+    mesh(new THREE.ConeGeometry(0.12, 0.28, 12), accColor, head, 0, 0.58, 0);
+    mesh(new THREE.SphereGeometry(0.035, 8, 8), "#fbbf24", head, 0, 0.73, 0);
+  }
 
   const arm = (side: number) => {
     const shoulder = joint(torso, side * 0.29, 0.46);
@@ -50,9 +71,9 @@ export function createPerson(look: { shirt: string; hair: string; skin: string; 
   };
   const leg = (side: number) => {
     const hip = joint(hips, side * 0.13, 0);
-    limb(hip, "#334155", 0.34, 0.095);
+    limb(hip, look.pants ?? "#334155", 0.34, 0.095);
     const knee = joint(hip, 0, -0.34);
-    limb(knee, "#334155", 0.33, 0.085);
+    limb(knee, look.pants ?? "#334155", 0.33, 0.085);
     mesh(new RoundedBoxGeometry(0.17, 0.1, 0.26, 2, 0.04), "#111827", knee, 0, -0.34, 0.05);
     return { hip, knee };
   };

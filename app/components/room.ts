@@ -15,7 +15,7 @@ export const SPOTS = [
 type Candle = { open: number; high: number; low: number; close: number };
 const mats = new Map<string, THREE.MeshStandardMaterial>();
 
-export function buildRoom(scene: THREE.Scene) {
+export function buildRoom(scene: THREE.Scene, holiday: "christmas" | "yearend" | "newyear" | null = null) {
   mats.clear();
   const mat = (color: string) => mats.get(color) ?? mats.set(color, new THREE.MeshStandardMaterial({ color, roughness: 0.85 })).get(color)!;
   const box = (w: number, h: number, d: number, color: string, x: number, y: number, z: number, radius = 0.03) => {
@@ -25,6 +25,11 @@ export function buildRoom(scene: THREE.Scene) {
     m.receiveShadow = true;
     scene.add(m);
     return m;
+  };
+  const meshStar = (scene: THREE.Scene, x: number, y: number, z: number) => {
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 0), mat("#fbbf24"));
+    star.position.set(x, y, z);
+    scene.add(star);
   };
   const screen = (w: number, h: number, pw: number, ph: number) => {
     const canvas = document.createElement("canvas");
@@ -89,6 +94,30 @@ export function buildRoom(scene: THREE.Scene) {
     s.plane.position.set(body.position.x - Math.sin(0.65) * 0.035, 1.3, body.position.z + Math.cos(0.65) * 0.035);
     return s;
   });
+  if (holiday === "christmas") {
+    box(0.18, 0.7, 0.18, "#7a5236", 0.1, 0.35, -3.55);
+    for (let i = 0; i < 4; i++) {
+      const layer = new THREE.Mesh(new THREE.ConeGeometry(0.85 - i * 0.16, 0.55, 10), mat(i % 2 ? "#166534" : "#15803d"));
+      layer.position.set(0.1, 0.85 + i * 0.38, -3.55);
+      layer.castShadow = true;
+      scene.add(layer);
+    }
+    meshStar(scene, 0.1, 2.45, -3.55);
+    for (const [x, z] of [[-2.4, -3.6], [2.6, -3.5], [-4.8, 2.6], [4.6, 2.5]]) {
+      box(0.28, 0.22, 0.28, "#dc2626", x, 0.12, z, 0.04);
+      box(0.3, 0.04, 0.08, "#f8fafc", x, 0.24, z, 0.02);
+    }
+    box(2.4, 0.08, 0.08, "#166534", -1.5, 2.7, -4.88, 0.02);
+  }
+  if (holiday === "yearend" || holiday === "newyear") {
+    box(2.6, 0.7, 0.06, holiday === "newyear" ? "#7f1d1d" : "#1e3a8a", 4.6, 2.55, -4.92, 0.02);
+    for (const [x, y, c] of [[-5.8, 2.8, "#fbbf24"], [-4.9, 3.05, "#f43f5e"], [5.6, 2.9, "#38bdf8"], [6.2, 2.6, "#a3e635"]] as const) {
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), mat(c));
+      ball.position.set(x, y, -4.7);
+      scene.add(ball);
+    }
+  }
+
   // 벽 대형 시세판: 조회한 종목의 실제 차트를 보여준다
   box(4.1, 2.05, 0.1, "#0b0f16", 2.1, 2.05, -4.96);
   const wall = screen(3.9, 1.85, 780, 370);

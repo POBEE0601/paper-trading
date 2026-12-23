@@ -6,11 +6,11 @@ import type { GameView } from "../../lib/game";
 type Props = {
   game: GameView; open: boolean; busy: boolean;
   onOpen: () => void; onClose: () => void;
-  onAttend: () => void; onClaim: (id: string) => void;
+  onAttend: () => void; onClaim: (id: string) => void; onXmas: () => void;
 };
 
 // 오른쪽 아래에 떠다니는 동그란 버튼과, 누르면 열리는 출석·미션 패널
-export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onClaim }: Props) {
+export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onClaim, onXmas }: Props) {
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -20,7 +20,8 @@ export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onC
     return () => { window.removeEventListener("keydown", key); document.body.style.overflow = prev; };
   }, [open, onClose]);
 
-  const todo = !game.checkedToday || game.missions.some((m) => m.done && !m.claimed);
+  const xmasTodo = game.xmas.open && !game.xmas.checkedToday;
+  const todo = !game.checkedToday || xmasTodo || game.missions.some((m) => m.done && !m.claimed);
 
   return (
     <>
@@ -40,6 +41,26 @@ export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onC
             </header>
 
             <div className="sheet-body">
+              {game.xmas.visible && (
+                <section className="inner xmas-attend">
+                  <h3>크리스마스 특별 출석</h3>
+                  <p className="streak">{game.xmas.complete ? "사흘 출석 완료! 산타 모자를 받았어요" : game.xmas.open ? (game.xmas.checkedToday ? "오늘 특별 출석 완료!" : "트리 앞 도장을 찍고 코인과 가상 현금을 받아요") : "내일(24일)부터 26일까지 특별 출석이 열려요"}</p>
+                  <ol className="stamps xmas-stamps">
+                    {game.xmas.days.map((d, i) => (
+                      <li key={d} className={`${game.xmas.checked[i] ? "done" : ""}${game.xmas.open && !game.xmas.checkedToday && d === game.xmas.days.find((x) => !game.xmas.checked[game.xmas.days.indexOf(x)]) ? " next" : ""}`}>
+                        <span className="stamp">{game.xmas.checked[i] ? <Icon name="check" size={18} /> : `+${game.xmas.rewards[i]}`}</span>
+                        <small>{Number(d.slice(8))}일</small>
+                        <small>{(game.xmas.cashRewards[i] / 10_000).toLocaleString("ko-KR")}만 원</small>
+                      </li>
+                    ))}
+                  </ol>
+                  <button className="run big-btn" disabled={busy || !game.xmas.open || game.xmas.checkedToday} onClick={onXmas}>
+                    {!game.xmas.open ? "24일에 열려요" : game.xmas.checkedToday ? "오늘 특별 출석 완료" : `특별 출석하고 코인 +${game.xmas.nextReward} · ${(game.xmas.nextCash / 10_000).toLocaleString("ko-KR")}만 원`}
+                  </button>
+                  <small>일반 출석과 따로 받아요. 24일 100만 원, 25일 500만 원, 26일 300만 원의 가상 현금과 코인을 함께 드려요. 사흘을 모두 채우면 산타 모자도 드려요.</small>
+                </section>
+              )}
+
               <section className="inner">
                 <p className="streak">{game.checkedToday ? <>오늘 출석 완료! 연속 <b>{game.streak}일째</b></> : game.streak ? <>연속 <b>{game.streak}일째</b>, 오늘도 도장을 찍어요</> : "오늘 첫 도장을 찍어 보세요"}</p>
                 <ol className="stamps">
@@ -72,7 +93,7 @@ export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onC
                     </li>
                   ))}
                 </ul>
-                <small>코인은 곧 열리는 상점에서 직원과 사무실을 꾸미는 데 쓰고, 현금으로 바꿀 수 없어요.</small>
+                <small>코인은 상점에서 직원을 꾸미는 데 쓰고, 현금으로 바꿀 수 없어요.</small>
               </section>
             </div>
           </aside>

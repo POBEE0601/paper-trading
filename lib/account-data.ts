@@ -1,4 +1,4 @@
-import { type Account, type Currency, type Holding, type Trade } from "./portfolio.ts";
+import { type Account, type Currency, type Holding, type Reserve, type Trade } from "./portfolio.ts";
 
 const isCurrency = (v: unknown): v is Currency => v === "KRW" || v === "USD";
 
@@ -23,6 +23,15 @@ function parseTrade(raw: unknown): Trade | null {
   return trade;
 }
 
+function parseReserve(raw: unknown): Reserve | null {
+  if (!raw || typeof raw !== "object") return null;
+  const o = raw as Record<string, unknown>;
+  if (typeof o.id !== "string" || typeof o.symbol !== "string" || typeof o.name !== "string" || !isCurrency(o.currency)) return null;
+  const qty = Number(o.qty), target = Number(o.target), at = Number(o.at);
+  if (![qty, target, at].every(Number.isFinite) || qty <= 0 || target <= 0) return null;
+  return { id: o.id, symbol: o.symbol, name: o.name, qty, target, currency: o.currency, at };
+}
+
 export function parseAccount(raw: unknown): Account | null {
   if (!raw || typeof raw !== "object") return null;
   const a = raw as Record<string, unknown>;
@@ -37,5 +46,6 @@ export function parseAccount(raw: unknown): Account | null {
     const total = Number(h.total);
     return typeof h.date === "string" && Number.isFinite(total) ? [{ date: h.date, total }] : [];
   });
-  return { cash, holdings: holdings as Holding[], trades: trades as Trade[], history };
+  const orders = Array.isArray(a.orders) ? a.orders.map(parseReserve).filter((o): o is Reserve => Boolean(o)) : [];
+  return { cash, holdings: holdings as Holding[], trades: trades as Trade[], history, orders };
 }
