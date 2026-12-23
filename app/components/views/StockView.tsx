@@ -65,7 +65,7 @@ export default function StockView({ quote, account, busy, onPick, onTrade, onRef
             <thead><tr><th>종목</th><th>현재가</th><th>등락</th><th>{kind === "value" ? "거래대금" : "거래량"}</th></tr></thead>
             <tbody>{rows.map((r) => (
               <tr key={r.symbol}>
-                <td><button className="link" disabled={busy} onClick={() => onPick(r.symbol)}>{r.name}</button><small> {r.market}</small></td>
+                <td><button className="link" disabled={busy} onClick={() => onPick(r.symbol)}>{r.name}</button><small className="market-tag"> {r.market}</small></td>
                 <td>{price(r.price, r.currency)}</td>
                 <td className={tone(r.pct)}>{r.pct > 0 ? "+" : ""}{pct(r.pct)}%</td>
                 <td>{kind === "value" ? compact(r.value, r.currency) : compact(r.volume, "KRW")}</td>
