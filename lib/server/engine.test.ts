@@ -204,7 +204,7 @@ test("랭킹: 최소 거래 횟수를 채운 사람만 수익률 순으로, 남�
   await refresh(at(90_000), "b");  // b는 하락
 
   const r = await ranking(deps, "b");
-  assert.deepEqual(r.board.map((x) => [x.rank, x.nickname, x.pct > 0, x.me]), [[1, "에이", true, false], [2, "비", false, true]]);
+  assert.deepEqual(r.board.map((x) => [x.rank, x.nickname, x.pct > 0, x.me]), [[1, "에*", true, false], [2, "*", false, true]]);
   assert.equal(r.me.rank, 2);
   assert.deepEqual(Object.keys(r.board[0]).sort(), ["me", "nickname", "pct", "rank", "trades"]);
 

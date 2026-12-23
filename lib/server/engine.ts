@@ -3,7 +3,7 @@ import { aiTrade, chartAgent, financeAgent, leader, marketAgent, type Report, ty
 import { emptyAccount, order, snapshot, totalValue, type Account } from "../portfolio.ts";
 import { checkIn, claimMission, dayStartMs, gameView, rollDay, type Game } from "../game.ts";
 import { MIN_TRADES, seasonLabel, seasonStartMs } from "../season.ts";
-import { NICKNAME_RULE, normalizeNickname, validEmail, validNickname } from "../nickname.ts";
+import { NICKNAME_RULE, maskNickname, normalizeNickname, validEmail, validNickname } from "../nickname.ts";
 import { UserError } from "./errors.ts";
 import type { ServerQuote } from "./quotes.ts";
 import type { FinanceResult } from "./finance.ts";
@@ -235,8 +235,8 @@ export async function ranking(deps: Deps, userId: string) {
   const trades = inSeason ? seasonTrades(state) : 0;
   return {
     season, label: seasonLabel(season), minTrades: MIN_TRADES,
-    // 다른 사용자의 id는 내보내지 않고 닉네임과 수익률만 보여 준다
-    board: rows.slice(0, 50).map((r, i) => ({ rank: i + 1, nickname: r.nickname, pct: r.pct, trades: r.trades, me: i === mineIdx })),
+    // 다른 사용자의 id는 내보내지 않고, 닉네임은 가린 뒤 수익률과 함께 보여 준다
+    board: rows.slice(0, 50).map((r, i) => ({ rank: i + 1, nickname: maskNickname(r.nickname), pct: r.pct, trades: r.trades, me: i === mineIdx })),
     me: {
       rank: mineIdx >= 0 ? mineIdx + 1 : null,
       pct: inSeason ? round2((totalValue(state.account) / state.seasonStart - 1) * 100) : 0,

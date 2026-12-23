@@ -1,6 +1,7 @@
 import Chart from "../Chart";
 import { Account, totalValue, START_CASH } from "../../../lib/portfolio";
 import { won, signed, pct, tone } from "../../../lib/format";
+import { maskNickname } from "../../../lib/nickname";
 
 type Props = { nickname: string; account: Account; ai: Account; board: any; coins: number; curve: any[]; aiCurve: any[] };
 
@@ -47,7 +48,7 @@ export default function HomeView({ nickname, account, ai, board, coins, curve, a
                 <thead><tr><th>순위</th><th>닉네임</th><th>수익률</th><th>거래</th></tr></thead>
                 <tbody>{board.board.map((r: any) => (
                   <tr key={r.rank} className={r.me ? "me" : ""}>
-                    <td>{r.rank}</td><td>{r.nickname}{r.me && " (나)"}</td>
+                    <td>{r.rank}</td><td>{maskNickname(r.nickname)}{r.me && " (나)"}</td>
                     <td className={tone(r.pct)}>{r.pct > 0 ? "+" : ""}{pct(r.pct)}%</td><td>{r.trades}회</td>
                   </tr>
                 ))}</tbody>
