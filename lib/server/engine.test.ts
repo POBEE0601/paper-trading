@@ -101,6 +101,7 @@ test("새로고침은 보유 종목 시세를 갱신하고 총자산을 기록�
   deps.quote = async (s) => ({ symbol: s, name: s, currency: "KRW", price: prices[s], fx: 1, time: 0, candles: [] });
   const r = await refresh(deps, "u1");
   assert.equal(r.account.holdings[0].price, 110_000);
+  assert.equal(r.account.holdings[0].name, "005930.KS");
   assert.equal(r.account.history.at(-1)!.total, Math.round(totalValue(r.account)));
   assert.ok(totalValue(r.account) > START_CASH);
 });

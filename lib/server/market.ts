@@ -1,5 +1,6 @@
 import { mergeMarket, parseNaverStocks, parseYahooQuotes, type MarketKind, type MarketRegion, type MarketRow } from "../market.ts";
 import { UserError } from "./errors.ts";
+import { withKoreanUsNames } from "./us-names.ts";
 
 const headers = { "User-Agent": "Mozilla/5.0" };
 const TTL = 20_000;
@@ -36,7 +37,7 @@ async function yahooList(kind: MarketKind) {
 export async function fetchMarket(kind: MarketKind, region: MarketRegion): Promise<{ kind: MarketKind; region: MarketRegion; rows: MarketRow[] }> {
   try {
     const rows = await cached(`${region}:${kind}`, async () => {
-      if (region === "us") return mergeMarket(await yahooList(kind), kind);
+      if (region === "us") return withKoreanUsNames(mergeMarket(await yahooList(kind), kind));
       const [kospi, kosdaq] = await Promise.all([naverList(kind, "KOSPI"), naverList(kind, "KOSDAQ")]);
       return mergeMarket([...kospi, ...kosdaq], kind);
     });

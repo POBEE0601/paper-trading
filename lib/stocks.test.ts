@@ -11,6 +11,9 @@ test("회사명·코드·티커로 검색된다", () => {
   assert.equal(searchStocks("마이크로소프트")[0].symbol, "MSFT");
   assert.equal(searchStocks("구글")[0].symbol, "GOOGL");
   assert.equal(searchStocks("스페이스X")[0].symbol, "SPCX");
+  assert.equal(searchStocks("스트래티지")[0].symbol, "MSTR");
+  assert.equal(searchStocks("마이크로스트래티지")[0].symbol, "MSTR");
+  assert.equal(searchStocks("샌디스크")[0].symbol, "SNDK");
   assert.equal(searchStocks("nvda")[0].name, "엔비디아");
   assert.ok(searchStocks("카카오").length > 1);
   assert.equal(searchStocks(" ").length, 0);

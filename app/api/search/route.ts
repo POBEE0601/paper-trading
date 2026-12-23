@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { mergeSearch, searchStocks, type Stock } from "../../../lib/stocks";
+import { withKoreanUsNames } from "../../../lib/server/us-names";
 
 export const dynamic = "force-dynamic";
 
@@ -54,5 +55,7 @@ export async function GET(req: NextRequest) {
   } else if (local.length < 5 && /^[A-Za-z][A-Za-z0-9 .&\-]+$/.test(q)) {
     try { remote.push(...await yahooSearch(q)); } catch {}
   }
-  return NextResponse.json({ results: mergeSearch(q, local, remote) });
+  const results = mergeSearch(q, local, remote);
+  try { return NextResponse.json({ results: await withKoreanUsNames(results) }); }
+  catch { return NextResponse.json({ results }); }
 }

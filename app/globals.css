@@ -117,6 +117,39 @@ table.market td:first-child { white-space:normal; }
   }
 }
 .season-banner p { font-weight:600; }
+.xmas-card { position:relative; overflow:hidden; gap:10px; color:#fff7ed; border-color:#b45309; background:
+  radial-gradient(circle at 12% 18%,rgba(255,255,255,.16),transparent 28%),
+  linear-gradient(145deg,#14532d 0%,#7f1d1d 58%,#3f1d0b 100%); }
+.xmas-card.closed { gap:0; padding-bottom:12px; }
+.xmas-lights { display:flex; justify-content:space-between; padding:0 4px; }
+.xmas-lights i { width:8px; height:8px; border-radius:50%; background:#fde68a; box-shadow:0 0 8px #facc15; animation:xmas-twinkle 1.6s ease-in-out infinite; }
+.xmas-lights i:nth-child(3n) { background:#fecaca; box-shadow:0 0 8px #f87171; animation-delay:.3s; }
+.xmas-lights i:nth-child(3n+2) { background:#bbf7d0; box-shadow:0 0 8px #4ade80; animation-delay:.6s; }
+.xmas-toggle { display:flex; align-items:center; gap:10px; width:100%; padding:4px 2px; background:none; border:0; color:inherit; text-align:left; }
+.xmas-toggle:hover:not(:disabled) { border-color:transparent; }
+.xmas-copy { flex:1; min-width:0; display:grid; }
+.xmas-copy small { color:#fecaca; }
+.xmas-copy strong { font-size:16px; }
+.xmas-fold { flex:none; font-size:12px; font-weight:700; padding:4px 10px; border-radius:99px; background:rgba(255,255,255,.14); }
+.xmas-tree { position:relative; width:28px; height:32px; flex:none; }
+.xmas-tree i { position:absolute; left:50%; width:0; height:0; border-left:11px solid transparent; border-right:11px solid transparent; border-bottom:12px solid #22c55e; transform:translateX(-50%); }
+.xmas-tree i:nth-child(1) { top:0; }
+.xmas-tree i:nth-child(2) { top:7px; border-left-width:13px; border-right-width:13px; }
+.xmas-tree i:nth-child(3) { top:14px; border-left-width:15px; border-right-width:15px; border-bottom-color:#16a34a; }
+.xmas-tree b { position:absolute; left:50%; bottom:0; width:6px; height:8px; background:#92400e; transform:translateX(-50%); border-radius:1px; }
+.xmas-body { display:grid; gap:8px; }
+.xmas-gifts { list-style:none; padding:0; margin:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; }
+.xmas-gifts li { display:grid; justify-items:center; gap:1px; padding:8px 4px; border-radius:10px; background:rgba(255,255,255,.12); text-align:center; }
+.xmas-gifts small { color:#fde68a; line-height:1.25; }
+.xmas-snow { pointer-events:none; position:absolute; inset:0; }
+.xmas-snow i { position:absolute; top:8px; width:4px; height:4px; border-radius:50%; background:#fff; opacity:.7; }
+.xmas-snow i:nth-child(1) { left:12%; } .xmas-snow i:nth-child(2) { left:28%; top:18px; }
+.xmas-snow i:nth-child(3) { left:46%; } .xmas-snow i:nth-child(4) { left:63%; top:14px; }
+.xmas-snow i:nth-child(5) { left:78%; } .xmas-snow i:nth-child(6) { left:88%; top:22px; }
+.xmas-snow i:nth-child(7) { left:8%; top:70%; } .xmas-snow i:nth-child(8) { left:92%; top:62%; }
+@keyframes xmas-twinkle { 50% { opacity:.35; } }
+@media (max-width:420px) { .xmas-copy strong { font-size:15px; } .xmas-gifts li { padding:7px 2px; } }
+:root[data-theme="light"] .xmas-card { color:#fff7ed; }
 .xmas-attend { background:linear-gradient(145deg,color-mix(in srgb,#dc2626 16%,var(--panel)),var(--panel)); }
 .xmas-stamps { grid-template-columns:repeat(3,minmax(0,1fr)); }
 .xmas-stamps small { text-align:center; line-height:1.3; }
@@ -223,7 +256,7 @@ table.market td:first-child { white-space:normal; }
 @media (min-width:900px) {
   .dock { width:400px; }
 }
-@media (prefers-reduced-motion: reduce) { .dock, .dock-blob, .sheet, .fab, .fab::after, .splash *, .auth-wrap::before, .auth-wrap::after, .stamps .done .stamp, .holiday-fx i { transition:none !important; animation:none !important; } .splash-bar i { transform:none; } .holiday-fx { display:none; } }
+@media (prefers-reduced-motion: reduce) { .dock, .dock-blob, .sheet, .fab, .fab::after, .splash *, .auth-wrap::before, .auth-wrap::after, .stamps .done .stamp, .holiday-fx i, .xmas-lights i { transition:none !important; animation:none !important; } .splash-bar i { transform:none; } .holiday-fx { display:none; } }
 
 /* 마이페이지: 모바일은 아래에서 올라오는 시트, 넓은 화면은 오른쪽 패널 */
 .sheet-wrap { position:fixed; inset:0; z-index:60; background:#0008; display:flex; align-items:flex-end; justify-content:center; animation:fade .2s; }

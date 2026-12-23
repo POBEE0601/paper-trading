@@ -177,12 +177,19 @@ export async function getAccount(deps: Deps, userId: string) {
 export async function refresh(deps: Deps, userId: string) {
   const filled = await fillReserves(deps, userId);
   const state = filled.state;
-  const symbols = [...new Set([...state.account.holdings, ...state.ai.holdings].map((h) => h.symbol))];
+  const symbols = [...new Set([
+    ...state.account.holdings.map((h) => h.symbol),
+    ...state.ai.holdings.map((h) => h.symbol),
+    ...(state.account.orders ?? []).map((o) => o.symbol),
+  ])];
   const quotes = await quotesOf(deps, symbols);
   const day = deps.today();
   const mark = (a: Account) => snapshot({ ...a, holdings: a.holdings.map((h) => {
     const q = quotes.find((x) => x.symbol === h.symbol);
-    return q ? { ...h, price: q.price, fx: q.fx } : h;
+    return q ? { ...h, name: q.name, price: q.price, fx: q.fx } : h;
+  }), orders: (a.orders ?? []).map((o) => {
+    const q = quotes.find((x) => x.symbol === o.symbol);
+    return q ? { ...o, name: q.name } : o;
   }) }, day);
   return { ...view(await commit(deps, userId, (s) => ({ account: mark(s.account), ai: mark(s.ai) })), deps), filled: filled.filled };
 }

@@ -1,6 +1,7 @@
 import { koreanName } from "../stocks.ts";
 import { UserError } from "./errors.ts";
 import type { Currency } from "../portfolio.ts";
+import { resolveUsName } from "./us-names.ts";
 
 export type Candle = { time: string; open: number; high: number; low: number; close: number };
 export type ServerQuote = { symbol: string; name: string; currency: Currency; price: number; fx: number; time: number; candles: Candle[] };
@@ -49,7 +50,9 @@ export async function fetchQuote(raw: string): Promise<ServerQuote> {
       const day = (t: number) => new Date((t + r.meta.gmtoffset) * 1000).toISOString().slice(0, 10);
       const candles: Candle[] = (r.timestamp ?? []).flatMap((t: number, i: number) =>
         q.close[i] == null || q.open[i] == null ? [] : [{ time: day(t), open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i] }]);
-      return { symbol, name: koreanName(symbol) ?? longName ?? shortName ?? symbol, currency, price: regularMarketPrice, time: regularMarketTime * 1000, fx, candles };
+      const fallback = longName ?? shortName ?? symbol;
+      const name = currency === "USD" ? await resolveUsName(symbol, fallback) : (koreanName(symbol) ?? fallback);
+      return { symbol, name, currency, price: regularMarketPrice, time: regularMarketTime * 1000, fx, candles };
     }
   } catch (e) {
     if (e instanceof UserError) throw e;
