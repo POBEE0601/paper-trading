@@ -10,8 +10,7 @@ export const ITEMS: { id: Tab; label: string; icon: IconName }[] = [
   { id: "shop", label: "상점", icon: "shop" },
 ];
 
-// 모바일: 화면 아래에 떠 있는 유리 막대. 아래로 스크롤하면 숨고, 위로 올리면 다시 나타난다.
-// 넓은 화면: 위쪽 헤더 가운데에 놓이고 숨지 않는다.
+// 화면 아래에 떠 있는 유리 막대. 아래로 스크롤하면 숨고, 위로 올리면 다시 나타난다.
 export default function Dock({ tab, onChange, away }: { tab: Tab; onChange: (t: Tab) => void; away: boolean }) {
   const [hidden, setHidden] = useState(false);
 

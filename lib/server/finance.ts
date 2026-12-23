@@ -1,7 +1,7 @@
 import type { Finance } from "../analysis.ts";
 
 export type FinanceResult = { finance: Finance | null; source?: string; error?: string };
-const TYPES = ["annualTotalRevenue", "annualNetIncome", "annualStockholdersEquity", "annualTotalLiabilitiesNetMinorityInterest"];
+const TYPES = ["annualTotalRevenue", "annualOperatingRevenue", "annualNetIncome", "annualStockholdersEquity", "annualTotalLiabilitiesNetMinorityInterest"];
 
 type Point = { date: string; value: number };
 const headers = { "User-Agent": "Mozilla/5.0" };
@@ -32,16 +32,17 @@ async function naver(code: string): Promise<Finance | null> {
   return [finance.revenueGrowth, finance.margin, finance.roe, finance.debtRatio].some((v) => v != null) ? finance : null;
 }
 
-async function yahoo(symbol: string): Promise<Finance | null> {
-  const now = Math.floor(Date.now() / 1000);
-  const body = await get(`https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${symbol}?symbol=${symbol}&type=${TYPES}&period1=${now - 5 * 31536000}&period2=${now}`);
+export function financeFromYahooTimeseries(body: any): Finance | null {
   const result: any[] = body.timeseries?.result ?? [];
   const series = (type: string): Point[] =>
     (result.find((r) => r.meta?.type?.[0] === type)?.[type] ?? [])
       .filter((x: any) => x?.reportedValue?.raw != null)
       .map((x: any) => ({ date: x.asOfDate, value: x.reportedValue.raw }))
       .sort((a: Point, b: Point) => a.date.localeCompare(b.date));
-  const [revenue, income, equity, debt] = TYPES.map(series);
+  // Yahoo가 annualTotalRevenue를 비워 두는 종목이 많아 영업수익으로 보충한다
+  const total = series("annualTotalRevenue"), operating = series("annualOperatingRevenue");
+  const revenue = total.length ? total : operating;
+  const income = series("annualNetIncome"), equity = series("annualStockholdersEquity"), debt = series("annualTotalLiabilitiesNetMinorityInterest");
   const asOf = revenue.at(-1)?.date;
   if (!asOf) return null;
   const at = (s: Point[]) => s.find((x) => x.date === asOf)?.value;
@@ -53,6 +54,12 @@ async function yahoo(symbol: string): Promise<Finance | null> {
     roe: net != null && eq && eq > 0 ? net / eq : undefined,
     debtRatio: li != null && eq && eq > 0 ? li / eq : undefined,
   };
+}
+
+async function yahoo(symbol: string): Promise<Finance | null> {
+  const now = Math.floor(Date.now() / 1000);
+  const body = await get(`https://query2.finance.yahoo.com/ws/fundamentals-timeseries/v1/finance/timeseries/${symbol}?symbol=${symbol}&type=${TYPES}&period1=${now - 5 * 31536000}&period2=${now}`);
+  return financeFromYahooTimeseries(body);
 }
 
 export async function fetchFinance(symbol: string): Promise<FinanceResult> {

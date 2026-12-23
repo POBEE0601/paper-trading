@@ -150,7 +150,6 @@ table.rank th:nth-child(2), table.rank td:nth-child(2) { text-align:left; }
 :root[data-dock="hide"] .fab { bottom:calc(22px + env(safe-area-inset-bottom,0px)); }
 @keyframes float { 0%,100% { transform:translateY(0); } 50% { transform:translateY(-9px); } }
 @keyframes ring { 0% { transform:scale(.9); opacity:.7; } 100% { transform:scale(1.5); opacity:0; } }
-@media (min-width:900px) { .fab { bottom:28px; } :root[data-dock="hide"] .fab { bottom:28px; } }
 
 /* 출석 패널 */
 .avatar.coin { background:linear-gradient(145deg,#fbbf24,#f59e0b); color:#fff; }
@@ -169,7 +168,7 @@ table.rank th:nth-child(2), table.rank td:nth-child(2) { text-align:left; }
 .tag-done,.tag-wait { font-size:12px; font-weight:600; padding:4px 10px; border-radius:99px; } .tag-done { background:color-mix(in srgb,var(--accent) 18%,transparent); color:var(--accent); } .tag-wait { color:var(--sub); border:1px solid var(--line); }
 @keyframes pop { from { transform:scale(.3); opacity:0; } }
 
-/* 메뉴 막대: 모바일은 아래에 떠 있는 유리, 넓은 화면은 위쪽 가운데 */
+/* 메뉴 막대: 화면 아래에 떠 있는 유리 */
 .dock { position:fixed; z-index:40; left:50%; bottom:calc(14px + env(safe-area-inset-bottom,0px)); width:min(calc(100vw - 32px),400px); display:grid; grid-template-columns:repeat(4,1fr); padding:6px; border-radius:99px; isolation:isolate;
   background:linear-gradient(160deg,var(--glass-hi) -80%,var(--glass) 40%);
   -webkit-backdrop-filter:blur(22px) saturate(180%); backdrop-filter:blur(22px) saturate(180%);
@@ -180,15 +179,9 @@ table.rank th:nth-child(2), table.rank td:nth-child(2) { text-align:left; }
 .dock button { display:grid; justify-items:center; gap:1px; padding:8px 0 7px; background:none; border:0; border-radius:99px; color:var(--sub); font-size:11px; font-weight:600; transition:color .2s; }
 .dock button[aria-current="page"] { color:var(--accent); }
 .dock button:hover:not(:disabled) { border-color:transparent; color:var(--text); } .dock button[aria-current="page"]:hover:not(:disabled) { color:var(--accent); }
-@media (max-width:899px) { .dock.hide { transform:translate(-50%,calc(100% + 40px)); opacity:0; } }
+.dock.hide { transform:translate(-50%,calc(100% + 40px)); opacity:0; }
 @media (min-width:900px) {
-  .dock { bottom:auto; top:calc(8px + env(safe-area-inset-top,0px)); width:360px; padding:4px; }
-  .dock-blob { top:4px; bottom:4px; left:4px; width:calc((100% - 8px)/4); }
-  .dock button { grid-auto-flow:column; justify-content:center; align-items:center; gap:6px; padding:8px 0; font-size:13px; }
-  .dock button svg { width:18px; height:18px; }
-  .dock.away { opacity:0; pointer-events:none; }
-  .toast { bottom:24px; }
-  main { padding-bottom:48px; }
+  .dock { width:400px; }
 }
 @media (prefers-reduced-motion: reduce) { .dock, .dock-blob, .sheet, .fab, .fab::after, .splash *, .auth-wrap::before, .auth-wrap::after, .stamps .done .stamp { transition:none !important; animation:none !important; } .splash-bar i { transform:none; } }
 

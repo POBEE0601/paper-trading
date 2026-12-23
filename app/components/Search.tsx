@@ -41,7 +41,7 @@ export default function Search({ disabled, onPick, onClose }: { disabled: boolea
                 <b>{s.name}</b><small>{s.symbol.split(".")[0]} · {s.market}</small>
               </button>
             </li>
-          )) : <li className="none">검색 결과가 없어요. 미국 종목은 영문명이나 티커로도 찾아보세요.</li>}
+          )) : <li className="none">검색 결과가 없어요. 회사명, 종목코드, 티커로 찾아보세요.</li>}
         </ul>
       )}
     </div>
