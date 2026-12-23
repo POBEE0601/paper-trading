@@ -1,6 +1,7 @@
 "use client";
 import { useState } from "react";
 import { api, supabase, supabaseConfigured } from "../../lib/client";
+import Logo from "./Logo";
 import { NICKNAME_RULE, normalizeNickname, validNickname } from "../../lib/nickname";
 
 type Mode = "login" | "signup" | "find-id" | "find-password";
@@ -57,18 +58,21 @@ export default function AuthPanel() {
     });
   };
 
-  const title = mode === "find-id" ? "아이디 찾기" : mode === "find-password" ? "비밀번호 찾기" : "모의투자";
+  const title = mode === "find-id" ? "아이디 찾기" : mode === "find-password" ? "비밀번호 찾기" : "가상투자 연습장";
   const help = mode === "find-id"
     ? "가입할 때 쓴 닉네임을 입력하면, 등록된 이메일로 로그인 아이디를 안내해요. 이메일 주소는 화면에 표시하지 않아요."
     : mode === "find-password"
       ? "가입한 이메일을 입력하면 비밀번호 재설정 메일을 보내 드려요. 메일의 링크로 새 비밀번호를 정할 수 있어요."
-      : "계정마다 가상 현금과 보유 종목이 서버에 저장돼요. 게임에서는 닉네임만 보여 줘요.";
+      : "진짜 시세로 연습하고, AI 분석팀과 수익률을 겨뤄 보세요.";
 
   return (
     <main className="auth-wrap">
       <section className="auth">
-        <h1>{title}</h1>
-        <p>{help}</p>
+        <header className="auth-brand">
+          <Logo size={72} />
+          <h1>{title}</h1>
+          <p>{help}</p>
+        </header>
         {!supabaseConfigured && <p role="alert" className="message">서버 설정이 아직 없어요. README의 &ldquo;서버 설정&rdquo;을 먼저 진행해 주세요.</p>}
         {(mode === "login" || mode === "signup") && (
           <div className="auth-tabs">
@@ -97,7 +101,7 @@ export default function AuthPanel() {
           </button>
         </form>
         <p role="status" className="message">{message}</p>
-        {mode === "signup" && <small>비밀번호는 8자 이상이에요. 이메일은 로그인에만 쓰고 다른 사람에게 보이지 않아요.</small>}
+        {mode === "signup" && <small>비밀번호는 8자 이상이에요. 이메일은 로그인에만 쓰고 다른 사람에게 보이지 않아요. 게임에서는 닉네임만 보여요.</small>}
         {mode === "login" && (
           <div className="auth-help">
             <button type="button" className="link" onClick={() => switchMode("find-id")}>아이디 찾기</button>

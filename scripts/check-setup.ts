@@ -2,7 +2,7 @@
 // 점검용 임시 계정을 만들었다가 마지막에 지우므로 실제 데이터는 건드리지 않습니다.
 import { createClient } from "@supabase/supabase-js";
 import { getDeps } from "../lib/server/supabase.ts";
-import { checkNickname, getAccount, signUp, trade } from "../lib/server/engine.ts";
+import { attend, checkNickname, getAccount, ranking, signUp, trade } from "../lib/server/engine.ts";
 import { START_CASH } from "../lib/portfolio.ts";
 
 const url = process.env.NEXT_PUBLIC_SUPABASE_URL, anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -57,6 +57,17 @@ try {
   expect((await getAccount(deps, userId)).account.cash === after.account.cash, "브라우저 키로 계좌를 고칠 수 있어요! 0001_init.sql 을 다시 실행하세요.");
   ok("로그인한 브라우저에서 계좌를 직접 고칠 수 없음");
 
+  const board = await ranking(deps, userId);
+  expect(board.me.trades === 2 && !board.me.qualified && board.me.pct <= 0.01, "랭킹 조회가 올바르지 않아요. 0002_season_ranking.sql 을 실행했는지 확인하세요.");
+  const open = await createClient(url!, anonKey!, { auth: { persistSession: false } }).from("season_ranking").select("user_id");
+  expect(!open.data?.length, "랭킹 뷰를 브라우저 키로 읽을 수 있어요! 0002_season_ranking.sql 을 다시 실행하세요.");
+  ok("시즌 랭킹 조회 (브라우저 키로는 직접 읽을 수 없음)");
+
+  const got = await attend(deps, userId);
+  const again = await attend(deps, userId).then(() => false, () => true);
+  expect(got.game.coins > 0 && again && (await getAccount(deps, userId)).game.coins === got.game.coins, "출석 코인이 올바르게 저장되지 않았어요. 0003_game.sql 을 실행했는지 확인하세요.");
+  ok("출석 체크 (같은 날 두 번째는 거절)");
+
   const mine = await anon.from("accounts").select("version").eq("user_id", userId);
   expect(mine.data?.length === 1, "로그인한 사용자가 자기 계좌를 읽지 못해요.");
   const outsider = createClient(url!, anonKey!, { auth: { persistSession: false } });
@@ -65,6 +76,8 @@ try {
   ok("로그인하지 않으면 계좌를 읽을 수 없음");
 } catch (e) {
   console.error(`✗ ${(e as Error).message}`);
+  if (/game|attend/i.test((e as Error).message)) console.error("  (supabase/migrations/0003_game.sql 을 SQL Editor에서 실행했는지 확인하세요.)");
+  if (/season/i.test((e as Error).message)) console.error("  (supabase/migrations/0002_season_ranking.sql 을 SQL Editor에서 실행했는지 확인하세요.)");
   if (/invalid|example\.com/i.test((e as Error).message)) console.error("  (점검용 이메일 주소가 거부됐을 수 있어요. 가입 기능은 실제 이메일로 시도해 보세요.)");
   process.exitCode = 1;
 } finally {

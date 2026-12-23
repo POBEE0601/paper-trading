@@ -1,18 +1,28 @@
 // 서버에서 계좌를 바꾸는 모든 로직. 외부 서비스(DB, 시세)는 deps로 받아 테스트할 수 있게 한다.
 import { aiTrade, chartAgent, financeAgent, leader, marketAgent, type Report, type Verdict } from "../analysis.ts";
 import { emptyAccount, order, snapshot, totalValue, type Account } from "../portfolio.ts";
+import { checkIn, claimMission, dayStartMs, gameView, rollDay, type Game } from "../game.ts";
+import { MIN_TRADES, seasonLabel, seasonStartMs } from "../season.ts";
 import { NICKNAME_RULE, normalizeNickname, validEmail, validNickname } from "../nickname.ts";
 import { UserError } from "./errors.ts";
 import type { ServerQuote } from "./quotes.ts";
 import type { FinanceResult } from "./finance.ts";
 
-export type State = { account: Account; ai: Account; version: number };
+export type State = {
+  account: Account; ai: Account; version: number;
+  game: Game;            // 코인·출석·미션 (초기화해도 유지)
+  season: string | null; // 시작 총자산을 기록한 시즌. 아직 없으면 null
+  seasonStart: number;   // 그 시즌이 시작될 때의 총자산(원)
+};
+export type RankRow = { userId: string; nickname: string; pct: number; trades: number };
 
 export type Store = {
   load(userId: string): Promise<State | null>;
   create(userId: string): Promise<State>;
   // version이 그대로일 때만 저장하고 true를 돌려준다. 그 사이 다른 요청이 저장했다면 false.
   save(userId: string, state: State): Promise<boolean>;
+  // 이번 시즌에 최소 거래 횟수를 채운 사람을 수익률 순으로
+  ranking(season: string, minTrades: number, limit: number): Promise<RankRow[]>;
 };
 
 export type Admin = {
@@ -34,19 +44,30 @@ export type Deps = {
   finance(symbol: string): Promise<FinanceResult>;
   authenticate(authorization: string | null): Promise<string>;
   today(): string;
+  season(): string;
 };
 
-const view = (s: State) => ({ account: s.account, ai: s.ai });
+const tradedToday = (s: State, day: string) => s.account.trades.some((t) => t.at >= dayStartMs(day));
+const view = (s: State, deps: Deps) => ({ account: s.account, ai: s.ai, game: gameView(s.game, deps.today(), tradedToday(s, deps.today())) });
 
 async function current(deps: Deps, userId: string) {
   return (await deps.store.load(userId)) ?? deps.store.create(userId);
 }
 
+// 이번 시즌에 한 거래 횟수
+export const seasonTrades = (s: Pick<State, "account" | "season">) =>
+  s.season ? s.account.trades.filter((t) => t.at >= seasonStartMs(s.season!)).length : 0;
+
 // 동시에 들어온 요청과 충돌하면 최신 상태를 다시 읽어 변경을 다시 적용한다.
-async function commit(deps: Deps, userId: string, change: (s: State) => { account: Account; ai: Account }): Promise<State> {
+async function commit(deps: Deps, userId: string, change: (s: State) => { account: Account; ai: Account; seasonStart?: number; game?: Game }): Promise<State> {
   for (let i = 0; i < 4; i++) {
     const cur = await current(deps, userId);
-    const next = { ...change(cur), version: cur.version };
+    const changed = change(cur);
+    // 새 시즌의 첫 저장에서 시작 총자산을 기록한다. 처음 쓰는 계좌는 변경 전 총자산(1,000만 원)이 기준.
+    const season = deps.season();
+    const rolled = cur.season !== season;
+    const seasonStart = changed.seasonStart ?? (!rolled ? cur.seasonStart : cur.season === null ? totalValue(cur.account) : totalValue(changed.account));
+    const next: State = { account: changed.account, ai: changed.ai, version: cur.version, game: changed.game ?? cur.game, season, seasonStart };
     if (await deps.store.save(userId, next)) return { ...next, version: cur.version + 1 };
   }
   throw new UserError("요청이 겹쳐서 처리하지 못했어요. 잠시 후 다시 시도해 주세요.", 409);
@@ -69,7 +90,7 @@ export async function signUp(deps: Deps, body: any) {
   const password = String(body?.password ?? "");
   const nickname = normalizeNickname(String(body?.nickname ?? ""));
   if (!validEmail(email)) throw new UserError("이메일 형식이 올바르지 않아요.");
-  passwordRule(password);
+  if (password.length < 8 || password.length > 72) throw new UserError("비밀번호는 8자 이상 72자 이하로 입력해 주세요.");
   const nick = await checkNickname(deps, nickname);
   if (!nick.ok) throw new UserError(nick.message);
   const id = await deps.admin.createUser(email, password);
@@ -113,7 +134,7 @@ export async function changePassword(deps: Deps, userId: string, body: any) {
 
 export async function getAccount(deps: Deps, userId: string) {
   const [state, nickname] = await Promise.all([current(deps, userId), deps.admin.nicknameOf(userId)]);
-  return { nickname: nickname ?? "", ...view(state) };
+  return { nickname: nickname ?? "", ...view(state, deps) };
 }
 
 // 보유 종목의 현재가를 갱신하고 오늘의 총자산을 기록
@@ -126,7 +147,7 @@ export async function refresh(deps: Deps, userId: string) {
     const q = quotes.find((x) => x.symbol === h.symbol);
     return q ? { ...h, price: q.price, fx: q.fx } : h;
   }) }, day);
-  return view(await commit(deps, userId, (s) => ({ account: mark(s.account), ai: mark(s.ai) })));
+  return view(await commit(deps, userId, (s) => ({ account: mark(s.account), ai: mark(s.ai) })), deps);
 }
 
 export async function trade(deps: Deps, userId: string, body: any) {
@@ -138,10 +159,10 @@ export async function trade(deps: Deps, userId: string, body: any) {
   const quote = await deps.quote(symbol); // 가격은 항상 서버가 가져온 값으로 체결
   const day = deps.today();
   const state = await commit(deps, userId, (s) => {
-    try { return { ...s, account: snapshot(order(s.account, body.side, quote, qty), day) }; }
+    try { return { account: snapshot(order(s.account, body.side, quote, qty), day), ai: s.ai }; }
     catch (e) { throw new UserError((e as Error).message); }
   });
-  return { ...view(state), quote };
+  return { ...view(state, deps), quote };
 }
 
 export async function analyze(deps: Deps, userId: string, body: any) {
@@ -163,14 +184,64 @@ export async function analyze(deps: Deps, userId: string, body: any) {
   const state = await commit(deps, userId, (s) => {
     const traded = aiTrade(s.ai, quote, final.verdict);
     note = traded.note;
-    return { account: snapshot(s.account, day), ai: snapshot(traded.account, day) };
+    return { account: snapshot(s.account, day), ai: snapshot(traded.account, day), game: { ...rollDay(s.game, day), analyzed: true } };
   });
   const reports: Report[] = [chart, finance, market, final];
-  return { ...view(state), quote, reports, verdict: final.verdict as Verdict, note };
+  return { ...view(state, deps), quote, reports, verdict: final.verdict as Verdict, note };
 }
 
 export async function reset(deps: Deps, userId: string) {
-  return view(await commit(deps, userId, () => ({ account: emptyAccount(), ai: emptyAccount() })));
+  // 이번 시즌에 거래한 뒤 초기화하면 손실을 지울 수 있으므로, 그 시즌 랭킹에서는 제외한다(시작 총자산 0).
+  return view(await commit(deps, userId, (s) => ({
+    account: emptyAccount(), ai: emptyAccount(),
+    seasonStart: seasonTrades({ account: s.account, season: deps.season() }) > 0 ? 0 : undefined,
+  })), deps);
+}
+
+// 오늘 출석 도장 찍기. 같은 날 두 번 눌러도, 동시에 눌러도 코인은 한 번만 들어간다.
+export async function attend(deps: Deps, userId: string) {
+  const day = deps.today();
+  let reward = 0;
+  const state = await commit(deps, userId, (s) => {
+    try { const r = checkIn(s.game, day); reward = r.reward; return { account: s.account, ai: s.ai, game: r.game }; }
+    catch (e) { throw new UserError((e as Error).message, 409); }
+  });
+  return { ...view(state, deps), reward };
+}
+
+// 미션을 끝냈는지는 서버가 계좌 기록으로 다시 확인한다
+export async function claim(deps: Deps, userId: string, body: any) {
+  const day = deps.today();
+  let reward = 0;
+  const state = await commit(deps, userId, (s) => {
+    try {
+      const r = claimMission(s.game, day, body?.id, (id) => (id === "trade" ? tradedToday(s, day) : rollDay(s.game, day).analyzed));
+      reward = r.reward;
+      return { account: s.account, ai: s.ai, game: r.game };
+    } catch (e) { throw new UserError((e as Error).message, 409); }
+  });
+  return { ...view(state, deps), reward };
 }
 
 export const totals = (s: { account: Account; ai: Account }) => ({ mine: Math.round(totalValue(s.account)), ai: Math.round(totalValue(s.ai)) });
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export async function ranking(deps: Deps, userId: string) {
+  const season = deps.season();
+  const [rows, state] = await Promise.all([deps.store.ranking(season, MIN_TRADES, 100), current(deps, userId)]);
+  const mineIdx = rows.findIndex((r) => r.userId === userId);
+  const inSeason = state.season === season && state.seasonStart > 0;
+  const trades = inSeason ? seasonTrades(state) : 0;
+  return {
+    season, label: seasonLabel(season), minTrades: MIN_TRADES,
+    // 다른 사용자의 id는 내보내지 않고 닉네임과 수익률만 보여 준다
+    board: rows.slice(0, 50).map((r, i) => ({ rank: i + 1, nickname: r.nickname, pct: r.pct, trades: r.trades, me: i === mineIdx })),
+    me: {
+      rank: mineIdx >= 0 ? mineIdx + 1 : null,
+      pct: inSeason ? round2((totalValue(state.account) / state.seasonStart - 1) * 100) : 0,
+      trades, qualified: trades >= MIN_TRADES,
+      excluded: state.season === season && state.seasonStart === 0, // 이번 시즌에 거래한 뒤 초기화함
+    },
+  };
+}

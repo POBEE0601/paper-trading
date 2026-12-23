@@ -1,12 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { UserError } from "./errors.ts";
+import { publicOrigin } from "./origin.ts";
 import { getDeps } from "./supabase.ts";
 import type { Deps } from "./engine.ts";
 
 type Ctx = { deps: Deps; userId: string; body: any; req: NextRequest };
 
 export function requestOrigin(req: NextRequest) {
-  return req.nextUrl.origin;
+  return publicOrigin(req.headers, req.nextUrl.origin);
 }
 
 // 모든 API 라우트의 공통 처리: 로그인 확인, 본문 읽기, 오류를 JSON으로 변환

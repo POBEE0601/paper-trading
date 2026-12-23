@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import type { Stock } from "../../lib/stocks";
 
-export default function Search({ disabled, onPick }: { disabled: boolean; onPick: (symbol: string) => void }) {
+export default function Search({ disabled, onPick, onClose }: { disabled: boolean; onPick: (symbol: string) => void; onClose?: () => void }) {
   const [text, setText] = useState("");
   const [results, setResults] = useState<Stock[] | null>(null);
   const [active, setActive] = useState(0);
@@ -18,19 +18,19 @@ export default function Search({ disabled, onPick }: { disabled: boolean; onPick
     return () => { clearTimeout(timer); ctrl.abort(); };
   }, [text]);
 
-  const pick = (s: Stock) => { setText(""); onPick(s.symbol); };
+  const pick = (s: Stock) => { setText(""); onPick(s.symbol); onClose?.(); };
 
   return (
     <div className="search">
       <input
-        value={text} disabled={disabled} aria-label="종목 검색" placeholder="회사명, 종목코드, 티커 검색 (예: 삼성, 테슬라)"
+        value={text} disabled={disabled} autoFocus={Boolean(onClose)} aria-label="종목 검색" placeholder="회사명, 종목코드, 티커 (예: 삼성, 테슬라)"
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
           if (e.nativeEvent.isComposing) return;
           if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(i + 1, (results?.length ?? 1) - 1)); }
           if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
           if (e.key === "Enter" && results?.[active]) pick(results[active]);
-          if (e.key === "Escape") setText("");
+          if (e.key === "Escape") { setText(""); onClose?.(); }
         }}
       />
       {results && (

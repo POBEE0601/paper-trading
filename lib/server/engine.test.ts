@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { analyze, changePassword, findLoginId, getAccount, refresh, requestPasswordReset, reset, signUp, trade, type Deps, type State } from "./engine.ts";
+import { attend, claim, analyze, changePassword, findLoginId, getAccount, ranking, refresh, requestPasswordReset, reset, seasonTrades, signUp, trade, type Deps, type State } from "./engine.ts";
 import { UserError } from "./errors.ts";
+import { emptyGame } from "../game.ts";
 import { emptyAccount, START_CASH, totalValue } from "../portfolio.ts";
 
 function fakeDeps(over: Partial<Deps> & { conflicts?: number; prices?: Record<string, number> } = {}) {
@@ -16,7 +17,7 @@ function fakeDeps(over: Partial<Deps> & { conflicts?: number; prices?: Record<st
   const deps: Deps = {
     store: {
       load: async (id) => rows.get(id) ?? null,
-      create: async (id) => { const s = { account: emptyAccount(), ai: emptyAccount(), version: 0 }; rows.set(id, s); return s; },
+      create: async (id) => { const s = { account: emptyAccount(), ai: emptyAccount(), version: 0, game: emptyGame(), season: null, seasonStart: 0 }; rows.set(id, s); return s; },
       save: async (id, s) => {
         if (conflicts > 0) { conflicts--; const cur = rows.get(id)!; rows.set(id, { ...cur, version: cur.version + 1 }); return false; }
         const cur = rows.get(id)!;
@@ -24,6 +25,10 @@ function fakeDeps(over: Partial<Deps> & { conflicts?: number; prices?: Record<st
         rows.set(id, { ...s, version: s.version + 1 });
         return true;
       },
+      ranking: async (season, min, limit) => [...rows.entries()]
+        .filter(([, s]) => s.season === season && seasonTrades(s) >= min && s.seasonStart > 0)
+        .map(([userId, s]) => ({ userId, nickname: nicknames.get(userId) ?? "?", trades: seasonTrades(s), pct: Math.round((totalValue(s.account) / s.seasonStart - 1) * 10000) / 100 }))
+        .sort((a, b) => b.pct - a.pct).slice(0, limit),
     },
     admin: {
       nicknameTaken: async (n) => [...nicknames.values()].some((x) => x.toLowerCase() === n.toLowerCase()),
@@ -47,6 +52,7 @@ function fakeDeps(over: Partial<Deps> & { conflicts?: number; prices?: Record<st
     finance: async () => ({ finance: null, error: "테스트" }),
     authenticate: async () => "u1",
     today: () => "2026-12-22",
+    season: () => "2026-12",
     ...over,
   };
   return { deps, rows, mails };
@@ -161,4 +167,135 @@ test("닉네임을 동시에 가져가면 만든 사용자를 지운다", async 
   deps.admin.deleteUser = async (id) => { deleted = id; };
   await assert.rejects(() => signUp(deps, { email: "a@b.co", password: "password1", nickname: "Alpha" }), /사용 중/);
   assert.equal(deleted, "id-1");
+});
+
+test("시즌 첫 저장에서 시작 총자산을 기록하고, 새 시즌이 되면 다시 기록한다", async () => {
+  const { deps, rows } = fakeDeps();
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 1 });
+  assert.equal(rows.get("u1")!.season, "2026-12");
+  assert.equal(rows.get("u1")!.seasonStart, START_CASH); // 처음 쓰는 계좌는 1,000만 원이 기준
+  const before = totalValue(rows.get("u1")!.account);
+  deps.season = () => "2027-01";
+  await refresh(deps, "u1");
+  assert.equal(rows.get("u1")!.season, "2027-01");
+  assert.equal(rows.get("u1")!.seasonStart, before); // 지난 시즌 손익은 새 시즌 기준이 된다
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 1 });
+  assert.equal(rows.get("u1")!.seasonStart, before); // 같은 시즌에는 바뀌지 않는다
+});
+
+test("시즌 이전부터 쓰던 계좌는 현재 총자산을 시작점으로 삼는다", async () => {
+  const { deps, rows } = fakeDeps();
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 5 });
+  rows.set("u1", { ...rows.get("u1")!, season: null, seasonStart: 0 });
+  const total = totalValue(rows.get("u1")!.account);
+  await refresh(deps, "u1");
+  assert.equal(rows.get("u1")!.seasonStart, total);
+});
+
+test("랭킹: 최소 거래 횟수를 채운 사람만 수익률 순으로, 남의 id는 노출하지 않는다", async () => {
+  const prices: Record<string, number> = { "005930.KS": 100_000, "^KS11": 2500 };
+  const { deps } = fakeDeps({ prices });
+  for (const [id, nick] of [["a", "에이"], ["b", "비"], ["c", "씨"]]) await deps.admin.createProfile(id, nick);
+  const at = (price: number) => ({ ...deps, quote: async (s: string) => ({ symbol: s, name: s, currency: "KRW" as const, price, fx: 1, time: 0, candles: [] }) });
+  // a, b: 3번 거래, c: 1번만 거래
+  for (const u of ["a", "b"]) for (let i = 0; i < 3; i++) await trade(deps, u, { symbol: "005930.KS", side: "buy", qty: 10 });
+  await trade(deps, "c", { symbol: "005930.KS", side: "buy", qty: 10 });
+  await refresh(at(110_000), "a"); // a는 상승
+  await refresh(at(90_000), "b");  // b는 하락
+
+  const r = await ranking(deps, "b");
+  assert.deepEqual(r.board.map((x) => [x.rank, x.nickname, x.pct > 0, x.me]), [[1, "에이", true, false], [2, "비", false, true]]);
+  assert.equal(r.me.rank, 2);
+  assert.deepEqual(Object.keys(r.board[0]).sort(), ["me", "nickname", "pct", "rank", "trades"]);
+
+  const c = await ranking(deps, "c");
+  assert.deepEqual([c.me.rank, c.me.trades, c.me.qualified], [null, 1, false]);
+});
+
+test("이번 시즌에 거래한 뒤 초기화하면 그 시즌 랭킹에서 제외되고, 다음 시즌에 복귀한다", async () => {
+  const { deps, rows } = fakeDeps();
+  await deps.admin.createProfile("u1", "에이");
+  for (let i = 0; i < 3; i++) await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 1 });
+  assert.equal((await ranking(deps, "u1")).me.rank, 1);
+  await reset(deps, "u1");
+  let r = await ranking(deps, "u1");
+  assert.deepEqual([r.me.rank, r.me.excluded, r.board.length], [null, true, 0]);
+  for (let i = 0; i < 3; i++) await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 1 });
+  assert.equal((await ranking(deps, "u1")).board.length, 0); // 다시 거래해도 이번 시즌에는 제외
+  deps.season = () => "2027-01";
+  await refresh(deps, "u1");
+  assert.ok(rows.get("u1")!.seasonStart > 0);
+  r = await ranking(deps, "u1");
+  assert.equal(r.me.excluded, false);
+});
+
+test("이번 시즌에 거래한 적이 없으면 초기화해도 제외되지 않는다", async () => {
+  const { deps } = fakeDeps();
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 1 });
+  await reset(deps, "u1");
+  assert.equal((await ranking(deps, "u1")).me.excluded, true); // 거래했으므로 제외
+  const { deps: fresh } = fakeDeps();
+  await reset(fresh, "u2");
+  assert.equal((await ranking(fresh, "u2")).me.excluded, false);
+});
+
+test("출석은 하루 한 번만 코인이 들어간다", async () => {
+  const { deps, rows } = fakeDeps();
+  const first = await attend(deps, "u1");
+  assert.equal(first.reward, 10);
+  assert.equal(first.game.coins, 10);
+  assert.equal(first.game.checkedToday, true);
+  await assert.rejects(attend(deps, "u1"), (e: any) => e instanceof UserError && e.status === 409 && /이미 출석/.test(e.message));
+  assert.equal(rows.get("u1")!.game.coins, 10);
+});
+
+test("출석 요청이 겹쳐도 코인은 한 번만", async () => {
+  const { deps, rows } = fakeDeps();
+  const results = await Promise.allSettled([attend(deps, "u1"), attend(deps, "u1")]);
+  assert.equal(results.filter((r) => r.status === "fulfilled").length, 1);
+  assert.equal(rows.get("u1")!.game.coins, 10);
+});
+
+test("저장 충돌이 나도 출석이 다시 적용된다", async () => {
+  const { deps, rows } = fakeDeps({ conflicts: 2 });
+  await attend(deps, "u1");
+  assert.equal(rows.get("u1")!.game.coins, 10);
+});
+
+test("다음 날 출석하면 연속 보상이 이어진다", async () => {
+  let day = "2026-12-22";
+  const { deps } = fakeDeps({ today: () => day });
+  await attend(deps, "u1");
+  day = "2026-12-23";
+  const second = await attend(deps, "u1");
+  assert.equal(second.game.streak, 2);
+  assert.equal(second.game.coins, 20);
+  day = "2026-12-26";
+  assert.equal((await attend(deps, "u1")).game.streak, 1);
+});
+
+test("거래 미션은 실제로 거래했을 때만 받는다", async () => {
+  const { deps, rows } = fakeDeps({ today: () => new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Seoul" }) });
+  await assert.rejects(claim(deps, "u1", { id: "trade" }), /아직 미션/);
+  await trade(deps, "u1", { symbol: "005930.KS", side: "buy", qty: 1 });
+  const r = await claim(deps, "u1", { id: "trade" });
+  assert.equal(r.reward, 20);
+  assert.equal(r.game.missions.find((m) => m.id === "trade")!.claimed, true);
+  await assert.rejects(claim(deps, "u1", { id: "trade" }), /이미 받은/);
+  assert.equal(rows.get("u1")!.game.coins, 20);
+  await assert.rejects(claim(deps, "u1", { id: "아무거나" }), /알 수 없는/);
+});
+
+test("AI 분석을 맡기면 분석 미션을 받을 수 있다", async () => {
+  const { deps } = fakeDeps();
+  await assert.rejects(claim(deps, "u1", { id: "analyze" }), /아직 미션/);
+  await analyze(deps, "u1", { symbol: "005930.KS" });
+  assert.equal((await claim(deps, "u1", { id: "analyze" })).reward, 20);
+});
+
+test("계좌를 초기화해도 코인은 남는다", async () => {
+  const { deps } = fakeDeps();
+  await attend(deps, "u1");
+  const after = await reset(deps, "u1");
+  assert.equal(after.game.coins, 10);
 });

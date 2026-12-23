@@ -31,13 +31,12 @@ export default function Office({ team, candles, title }: { team: Team | null; ca
   useEffect(() => {
     const el = host.current!;
     let renderer: THREE.WebGLRenderer;
-    try { renderer = new THREE.WebGLRenderer({ antialias: true }); } catch { setFailed(true); return; }
+    try { renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true }); } catch { setFailed(true); return; }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     el.prepend(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color("#0f141d");
     const camera = new THREE.PerspectiveCamera(32, 16 / 10, 0.1, 100);
     camera.position.set(0, 9.2, 13);
     const controls = new OrbitControls(camera, renderer.domElement);

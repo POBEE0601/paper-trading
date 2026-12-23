@@ -4,7 +4,9 @@ import { parseAccount } from "../account-data.ts";
 import { UserError } from "./errors.ts";
 import { fetchQuote } from "./quotes.ts";
 import { fetchFinance } from "./finance.ts";
-import { totals, type Admin, type Deps, type State, type Store } from "./engine.ts";
+import { emptyGame, parseGame } from "../game.ts";
+import { seasonOf } from "../season.ts";
+import { seasonTrades, totals, type Admin, type Deps, type State, type Store } from "./engine.ts";
 
 let cached: Deps | null = null;
 
@@ -16,7 +18,7 @@ export function getDeps(): Deps {
   if (!url || !key || !anon) throw new UserError("서버에 Supabase 설정이 없어요. .env.local을 확인해 주세요.", 503);
   const db: SupabaseClient = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
   const mailer: SupabaseClient = createClient(url, anon, { auth: { persistSession: false, autoRefreshToken: false } });
-  cached = { store: makeStore(db), admin: makeAdmin(db, mailer), quote: fetchQuote, finance: fetchFinance, authenticate: makeAuth(db), today };
+  cached = { store: makeStore(db), admin: makeAdmin(db, mailer), quote: fetchQuote, finance: fetchFinance, authenticate: makeAuth(db), today, season: () => seasonOf(Date.now()) };
   return cached;
 }
 
@@ -36,18 +38,18 @@ function makeStore(db: SupabaseClient): Store {
   const read = (row: any): State => {
     const account = parseAccount(row.mine), ai = parseAccount(row.ai);
     if (!account || !ai) throw new Error("저장된 계좌 형식이 올바르지 않습니다.");
-    return { account, ai, version: row.version };
+    return { account, ai, game: parseGame(row.game), version: row.version, season: row.season ?? null, seasonStart: Number(row.season_start ?? 0) };
   };
   return {
     async load(userId) {
-      const { data, error } = await db.from("accounts").select("mine, ai, version").eq("user_id", userId).maybeSingle();
+      const { data, error } = await db.from("accounts").select("mine, ai, game, version, season, season_start").eq("user_id", userId).maybeSingle();
       if (error) throw error;
       return data ? read(data) : null;
     },
     async create(userId) {
-      const fresh = { account: emptyAccount(), ai: emptyAccount(), version: 0 };
+      const fresh = { account: emptyAccount(), ai: emptyAccount(), game: emptyGame(), version: 0 };
       // 동시에 두 요청이 만들어도 하나만 들어가고, 나머지는 저장된 행을 읽는다.
-      const { error } = await db.from("accounts").upsert({ user_id: userId, mine: fresh.account, ai: fresh.ai }, { onConflict: "user_id", ignoreDuplicates: true });
+      const { error } = await db.from("accounts").upsert({ user_id: userId, mine: fresh.account, ai: fresh.ai, game: fresh.game }, { onConflict: "user_id", ignoreDuplicates: true });
       if (error) throw error;
       const saved = await this.load(userId);
       if (!saved) throw new Error("계좌를 만들지 못했습니다.");
@@ -56,10 +58,16 @@ function makeStore(db: SupabaseClient): Store {
     async save(userId, s) {
       const t = totals(s);
       const { data, error } = await db.from("accounts")
-        .update({ mine: s.account, ai: s.ai, version: s.version + 1, total_mine: t.mine, total_ai: t.ai, updated_at: new Date().toISOString() })
+        .update({ mine: s.account, ai: s.ai, game: s.game, version: s.version + 1, total_mine: t.mine, total_ai: t.ai, season: s.season, season_start: Math.round(s.seasonStart), season_trades: seasonTrades(s), updated_at: new Date().toISOString() })
         .eq("user_id", userId).eq("version", s.version).select("version");
       if (error) throw error;
       return (data?.length ?? 0) === 1;
+    },
+    async ranking(season, minTrades, limit) {
+      const { data, error } = await db.from("season_ranking").select("user_id, nickname, pct, season_trades")
+        .eq("season", season).gte("season_trades", minTrades).order("pct", { ascending: false }).limit(limit);
+      if (error) throw error;
+      return (data ?? []).map((r: any) => ({ userId: r.user_id, nickname: r.nickname, pct: Number(r.pct), trades: r.season_trades }));
     },
   };
 }
@@ -119,11 +127,12 @@ function makeAdmin(db: SupabaseClient, mailer: SupabaseClient): Admin {
       return got.data.user?.email ?? null;
     },
     async sendLoginIdMail(email, origin) {
-      const home = origin.replace(/\/$/, "") + "/";
+      // Redirect URL 허용 목록은 끝의 / 까지 정확히 맞아야 한다. / 를 붙이면 Site URL(localhost)로 떨어진다.
+      const home = origin.replace(/\/$/, "");
       const otp = await mailer.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: home } });
       if (!otp.error) return;
       if (otp.error.code === "over_email_send_rate_limit" || /rate limit/i.test(otp.error.message ?? "")) throw mailUserError(otp.error);
-      const reset = await mailer.auth.resetPasswordForEmail(email, { redirectTo: origin.replace(/\/$/, "") + "/reset-password" });
+      const reset = await mailer.auth.resetPasswordForEmail(email, { redirectTo: home + "/reset-password" });
       if (reset.error) throw mailUserError(reset.error);
     },
     async sendPasswordReset(email, origin) {
