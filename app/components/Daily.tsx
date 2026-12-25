@@ -1,16 +1,18 @@
 "use client";
-import { useEffect } from "react";
-import Icon from "./Icon";
+import { useEffect, useState } from "react";
+import Icon, { type IconName } from "./Icon";
 import type { GameView } from "../../lib/game";
 
 type Props = {
   game: GameView; open: boolean; busy: boolean;
   onOpen: () => void; onClose: () => void;
   onAttend: () => void; onClaim: (id: string) => void; onXmas: () => void;
+  onReward: (kind: "weekly" | "badge", id: string) => void;
 };
 
 // 오른쪽 아래에 떠다니는 동그란 버튼과, 누르면 열리는 출석·미션 패널
-export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onClaim, onXmas }: Props) {
+export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onClaim, onXmas, onReward }: Props) {
+  const [view, setView] = useState<"daily" | "weekly" | "badge">("daily");
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -21,7 +23,9 @@ export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onC
   }, [open, onClose]);
 
   const xmasTodo = game.xmas.open && !game.xmas.checkedToday;
-  const todo = !game.checkedToday || xmasTodo || game.missions.some((m) => m.done && !m.claimed);
+  const claimable = (list: { done: boolean; claimed: boolean }[]) => list.filter((x) => x.done && !x.claimed).length;
+  const weeklyN = claimable(game.weekly), badgeN = claimable(game.badges);
+  const todo = !game.checkedToday || xmasTodo || game.missions.some((m) => m.done && !m.claimed) || weeklyN > 0 || badgeN > 0;
 
   return (
     <>
@@ -40,7 +44,37 @@ export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onC
               <button className="icon-btn" aria-label="닫기" onClick={onClose}><Icon name="x" /></button>
             </header>
 
-            <div className="sheet-body">
+            <div className="tabs" role="tablist" style={{ margin: "0 16px 10px" }}>
+              <button role="tab" aria-selected={view === "daily"} onClick={() => setView("daily")}>출석·오늘</button>
+              <button role="tab" aria-selected={view === "weekly"} onClick={() => setView("weekly")}>주간 미션{weeklyN ? ` ${weeklyN}` : ""}</button>
+              <button role="tab" aria-selected={view === "badge"} onClick={() => setView("badge")}>업적{badgeN ? ` ${badgeN}` : ""}</button>
+            </div>
+
+            {view === "weekly" && (
+              <div className="sheet-body">
+                <section className="inner">
+                  <h3>이번 주 미션</h3>
+                  <small>월요일 0시(한국 시간)에 새로 시작해요. 조건을 채우면 코인을 받을 수 있어요.</small>
+                  <ul className="goals">
+                    {game.weekly.map((m) => <Goal key={m.id} g={m} busy={busy} onGet={() => onReward("weekly", m.id)} />)}
+                  </ul>
+                </section>
+              </div>
+            )}
+
+            {view === "badge" && (
+              <div className="sheet-body">
+                <section className="inner">
+                  <h3>업적 배지 <small>{game.badges.filter((b) => b.claimed).length}/{game.badges.length}</small></h3>
+                  <small>조건을 채우고 "받기"를 누르면 배지와 코인을 받아요. 배지는 한 번만 받을 수 있어요.</small>
+                  <ul className="goals badges">
+                    {game.badges.map((m) => <Goal key={m.id} g={m} busy={busy} badge onGet={() => onReward("badge", m.id)} />)}
+                  </ul>
+                </section>
+              </div>
+            )}
+
+            {view === "daily" && <div className="sheet-body">
               {game.xmas.visible && (
                 <section className="inner xmas-attend">
                   <h3>크리스마스 특별 출석</h3>
@@ -95,10 +129,31 @@ export default function Daily({ game, open, busy, onOpen, onClose, onAttend, onC
                 </ul>
                 <small>코인은 상점에서 직원을 꾸미는 데 쓰고, 현금으로 바꿀 수 없어요.</small>
               </section>
-            </div>
+            </div>}
           </aside>
         </div>
       )}
     </>
+  );
+}
+
+type Goal = GameView["weekly"][number];
+
+function Goal({ g, busy, badge, onGet }: { g: Goal; busy: boolean; badge?: boolean; onGet: () => void }) {
+  const pctDone = Math.round((g.progress / g.goal) * 100);
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(1));
+  return (
+    <li className={`goal${g.claimed ? " got" : g.done ? " ready" : ""}${badge ? " is-badge" : ""}`}>
+      <span className="goal-ico"><Icon name={g.icon as IconName} size={22} solid={g.done} /></span>
+      <div className="goal-main">
+        <b>{g.title}</b>
+        <small>{g.desc}</small>
+        {!g.claimed && <div className="goal-bar" role="progressbar" aria-valuenow={pctDone} aria-valuemin={0} aria-valuemax={100}><i style={{ width: `${pctDone}%` }} /></div>}
+        {!g.claimed && <small>{fmt(g.progress)} / {g.goal}</small>}
+      </div>
+      {g.claimed ? <span className="tag-done">받음</span>
+        : g.done ? <button className="run" disabled={busy} onClick={onGet}>코인 +{g.reward}</button>
+        : <span className="tag-wait">+{g.reward}</span>}
+    </li>
   );
 }

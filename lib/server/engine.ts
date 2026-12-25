@@ -1,7 +1,8 @@
 // 서버에서 계좌를 바꾸는 모든 로직. 외부 서비스(DB, 시세)는 deps로 받아 테스트할 수 있게 한다.
 import { aiTrade, chartAgent, financeAgent, leader, marketAgent, type Report, type Verdict } from "../analysis.ts";
 import { emptyAccount, freeQty, order, snapshot, totalValue, type Account, type Reserve } from "../portfolio.ts";
-import { checkIn, checkXmas, claimMission, dayStartMs, gameView, rollDay, type Game } from "../game.ts";
+import { checkIn, checkXmas, claimMission, claimReward, dayStartMs, gameView, rollDay, type Game } from "../game.ts";
+import { XMAS_CASH, xmasDays } from "../holiday.ts";
 import { buyItem, equipItem } from "../looks.ts";
 import { MIN_TRADES, seasonLabel, seasonStartMs } from "../season.ts";
 import { NICKNAME_RULE, maskNickname, normalizeNickname, validEmail, validNickname } from "../nickname.ts";
@@ -49,7 +50,9 @@ export type Deps = {
 };
 
 const tradedToday = (s: State, day: string) => s.account.trades.some((t) => t.at >= dayStartMs(day));
-const view = (s: State, deps: Deps) => ({ account: s.account, ai: s.ai, game: gameView(s.game, deps.today(), tradedToday(s, deps.today())) });
+// 예전 계정은 bonus 기록이 없어서, 받은 크리스마스 출석 현금으로 거꾸로 계산한다
+const legacyBonus = (g: State["game"]) => g.xmas.reduce((sum, d) => sum + (XMAS_CASH[xmasDays(d).indexOf(d)] ?? 0), 0);
+const view = (s: State, deps: Deps) => ({ account: { ...s.account, bonus: s.account.bonus ?? legacyBonus(s.game) }, ai: s.ai, game: gameView(s.game, deps.today(), tradedToday(s, deps.today()), { account: s.account, ai: s.ai }) });
 
 async function current(deps: Deps, userId: string) {
   return (await deps.store.load(userId)) ?? deps.store.create(userId);
@@ -229,7 +232,7 @@ export async function analyze(deps: Deps, userId: string, body: any) {
   const state = await commit(deps, userId, (s) => {
     const traded = aiTrade(s.ai, quote, final.verdict);
     note = traded.note;
-    return { account: snapshot(s.account, day), ai: snapshot(traded.account, day), game: { ...rollDay(s.game, day), analyzed: true } };
+    return { account: snapshot(s.account, day), ai: snapshot(traded.account, day), game: (() => { const g = rollDay(s.game, day); return { ...g, analyzed: true, analyses: g.analyses + 1, weekAnalyses: g.weekAnalyses + 1 }; })() };
   });
   const reports: Report[] = [chart, finance, market, final];
   return { ...view(state, deps), quote, reports, verdict: final.verdict as Verdict, note };
@@ -261,7 +264,7 @@ export async function attendXmas(deps: Deps, userId: string) {
     try {
       const r = checkXmas(s.game, day);
       reward = r.reward; cash = r.cash; gift = r.gift;
-      const account = snapshot({ ...s.account, cash: s.account.cash + r.cash }, day);
+      const account = snapshot({ ...s.account, cash: s.account.cash + r.cash, bonus: (s.account.bonus ?? legacyBonus(s.game)) + r.cash }, day);
       // 선물 현금은 투자 수익이 아니므로 시즌 시작 총자산도 같이 올려 랭킹이 부풀지 않게 한다
       const seasonStart = s.season === deps.season() && s.seasonStart === 0 ? 0
         : s.season === deps.season() && s.seasonStart > 0 ? s.seasonStart + r.cash
@@ -358,4 +361,17 @@ export async function ranking(deps: Deps, userId: string) {
       excluded: state.season === season && state.seasonStart === 0, // 이번 시즌에 거래한 뒤 초기화함
     },
   };
+}
+
+export async function reward(deps: Deps, userId: string, body: any) {
+  const day = deps.today();
+  let coins = 0, title = "";
+  const state = await commit(deps, userId, (s) => {
+    try {
+      const r = claimReward(s.game, body?.kind, body?.id, { account: s.account, ai: s.ai }, day);
+      coins = r.reward; title = r.title;
+      return { account: s.account, ai: s.ai, game: r.game };
+    } catch (e) { throw new UserError((e as Error).message, 409); }
+  });
+  return { ...view(state, deps), reward: coins, title };
 }

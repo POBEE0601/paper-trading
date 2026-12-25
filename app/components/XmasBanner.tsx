@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import Icon from "./Icon";
 import { XMAS_CASH, XMAS_REWARDS } from "../../lib/holiday";
 
 const KEY = "xmas-banner-open";
@@ -41,7 +42,7 @@ export default function XmasBanner({ live }: { live: boolean }) {
           <ol className="xmas-gifts">
             {DAYS.map((day, i) => (
               <li key={day}>
-                <span aria-hidden="true">🎁</span>
+                <span className="gift-ico" aria-hidden="true"><Icon name="gift" size={22} solid /></span>
                 <b>{day}일</b>
                 <small>코인 +{XMAS_REWARDS[i]}</small>
                 <small>{(XMAS_CASH[i] / 10_000).toLocaleString("ko-KR")}만 원</small>

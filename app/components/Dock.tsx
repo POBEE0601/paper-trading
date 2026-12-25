@@ -40,7 +40,7 @@ export default function Dock({ tab, onChange, away }: { tab: Tab; onChange: (t: 
       <span className="dock-blob" aria-hidden="true" />
       {ITEMS.map((item) => (
         <button key={item.id} aria-current={tab === item.id ? "page" : undefined} onClick={() => onChange(item.id)}>
-          <Icon name={item.icon} size={24} />
+          <Icon name={item.icon} size={24} solid={tab === item.id} />
           <span>{item.label}</span>
         </button>
       ))}

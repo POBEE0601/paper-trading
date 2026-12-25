@@ -7,7 +7,7 @@ export type Currency = "KRW" | "USD";
 export type Holding = { symbol: string; name: string; currency: Currency; qty: number; cost: number; price: number; fx: number };
 export type Trade = { at: number; side: "buy" | "sell"; symbol: string; name: string; qty: number; price: number; currency: Currency; amount: number; profit?: number };
 export type Reserve = { id: string; symbol: string; name: string; qty: number; target: number; currency: Currency; at: number };
-export type Account = { cash: number; holdings: Holding[]; trades: Trade[]; history: { date: string; total: number }[]; orders: Reserve[] };
+export type Account = { cash: number; holdings: Holding[]; trades: Trade[]; history: { date: string; total: number }[]; orders: Reserve[]; bonus?: number };
 export type Quote = { symbol: string; name: string; currency: Currency; price: number; fx: number };
 
 export const emptyAccount = (): Account => ({ cash: START_CASH, holdings: [], trades: [], history: [], orders: [] });
@@ -52,4 +52,24 @@ export function order(a: Account, side: "buy" | "sell", q: Quote, qty: number, a
 export function snapshot(a: Account, date: string): Account {
   const rest = a.history.filter((h) => h.date !== date);
   return { ...a, history: [...rest, { date, total: Math.round(totalValue(a)) }] };
+}
+
+// 이벤트로 받은 가상 현금(수익이 아님)을 뺀 "주식 수익" 계산
+export function stockStats(a: Account, bonus = a.bonus ?? 0) {
+  const base = START_CASH + bonus;
+  const gain = totalValue(a) - base;
+  return { base, gain, rate: base > 0 ? (gain / base) * 100 : 0 };
+}
+
+// 평단가(종목 통화 기준): 거래 내역을 시간순으로 훑어 가중평균을 구한다. 부분 매도는 평단가를 바꾸지 않는다.
+export function avgPrice(a: Account, symbol: string): number {
+  const h = a.holdings.find((x) => x.symbol === symbol);
+  if (!h) return 0;
+  let qty = 0, sum = 0;
+  for (const t of [...a.trades].filter((t) => t.symbol === symbol).sort((x, y) => x.at - y.at)) {
+    if (t.side === "buy") { qty += t.qty; sum += t.qty * t.price; }
+    else if (qty > 0) { const sold = Math.min(qty, t.qty); sum -= (sum / qty) * sold; qty -= sold; }
+  }
+  if (qty > 0 && Math.abs(qty - h.qty) < 1e-9) return sum / qty;
+  return h.fx > 0 ? h.cost / h.qty / h.fx : 0; // 거래 기록이 맞지 않으면 원가로 역산
 }

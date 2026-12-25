@@ -2,14 +2,15 @@ import { koreanName } from "../stocks.ts";
 import { UserError } from "./errors.ts";
 import type { Currency } from "../portfolio.ts";
 import { resolveUsName } from "./us-names.ts";
+import { parseNaverBasic } from "../naver-quote.ts";
 
 export type Candle = { time: string; open: number; high: number; low: number; close: number };
-export type ServerQuote = { symbol: string; name: string; currency: Currency; price: number; fx: number; time: number; candles: Candle[] };
+export type ServerQuote = { symbol: string; name: string; currency: Currency; price: number; fx: number; time: number; candles: Candle[]; source?: "yahoo" | "naver" };
 
-const TTL = 15_000;
+const TTL = 5_000; // 서버 캐시를 짧게 해서 사용자마다 시세가 달라 보이는 폭을 줄인다
 const cache = new Map<string, { at: number; value: Promise<any> }>();
 
-// Yahoo Finance 비공식 엔드포인트. 같은 종목은 15초 동안 한 번만 요청한다.
+// Yahoo Finance 비공식 엔드포인트. 같은 종목은 5초 동안 한 번만 요청한다.
 function chart(symbol: string): Promise<any> {
   const hit = cache.get(symbol);
   if (hit && Date.now() - hit.at < TTL) return hit.value;
@@ -27,6 +28,14 @@ function chart(symbol: string): Promise<any> {
   value.catch(() => cache.delete(symbol));
   if (cache.size > 300) cache.delete(cache.keys().next().value!);
   return value;
+}
+
+// 국내 종목은 야후보다 네이버가 덜 지연돼서, 받아지면 그 가격을 쓴다. 실패하면 조용히 야후 가격을 쓴다.
+async function naverPrice(code: string) {
+  try {
+    const res = await fetch(`https://m.stock.naver.com/api/stock/${code}/basic`, { headers: { "User-Agent": "Mozilla/5.0" }, cache: "no-store", signal: AbortSignal.timeout(2500) });
+    return res.ok ? parseNaverBasic(await res.json()) : null;
+  } catch { return null; }
 }
 
 export async function fetchQuote(raw: string): Promise<ServerQuote> {
@@ -52,7 +61,12 @@ export async function fetchQuote(raw: string): Promise<ServerQuote> {
         q.close[i] == null || q.open[i] == null ? [] : [{ time: day(t), open: q.open[i], high: q.high[i], low: q.low[i], close: q.close[i] }]);
       const fallback = longName ?? shortName ?? symbol;
       const name = currency === "USD" ? await resolveUsName(symbol, fallback) : (koreanName(symbol) ?? fallback);
-      return { symbol, name, currency, price: regularMarketPrice, time: regularMarketTime * 1000, fx, candles };
+      let price = regularMarketPrice, time = regularMarketTime * 1000, source: "yahoo" | "naver" = "yahoo";
+      if (currency === "KRW" && /^\d[0-9A-Z]{5}\./.test(symbol)) {
+        const n = await naverPrice(symbol.slice(0, 6));
+        if (n && n.time >= time - 60_000 && Math.abs(n.price / price - 1) < 0.31) { price = n.price; time = Math.max(time, n.time); source = "naver"; }
+      }
+      return { symbol, name, currency, price, time, fx, candles, source };
     }
   } catch (e) {
     if (e instanceof UserError) throw e;

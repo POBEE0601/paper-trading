@@ -1,19 +1,41 @@
 import Chart from "../Chart";
 import XmasBanner from "../XmasBanner";
-import { Account, totalValue, START_CASH } from "../../../lib/portfolio";
+import Icon, { type IconName } from "../Icon";
+import type { Tab } from "../Dock";
+import { Account, totalValue, stockStats, START_CASH } from "../../../lib/portfolio";
 import { won, signed, pct, tone } from "../../../lib/format";
 import { maskNickname } from "../../../lib/nickname";
 
-type Props = { nickname: string; account: Account; ai: Account; board: any; coins: number; curve: any[]; aiCurve: any[]; holiday: string | null; holidayLabel: string; xmasVisible: boolean };
+type Props = {
+  nickname: string; account: Account; ai: Account; board: any; coins: number; curve: any[]; aiCurve: any[];
+  holiday: string | null; holidayLabel: string; xmasVisible: boolean;
+  onGo: (tab: Tab) => void; onDaily: () => void;
+};
 
-export default function HomeView({ nickname, account, ai, board, coins, curve, aiCurve, holiday, holidayLabel, xmasVisible }: Props) {
+const QUICK: { tab: Tab | "daily"; label: string; hint: string; icon: IconName }[] = [
+  { tab: "stock", label: "주식 거래", hint: "시세·매매", icon: "stock" },
+  { tab: "office", label: "AI 분석", hint: "팀에게 맡기기", icon: "bot" },
+  { tab: "shop", label: "꾸미기", hint: "직원 옷 쇼핑", icon: "shop" },
+  { tab: "daily", label: "출석·미션", hint: "코인 받기", icon: "calendar" },
+];
+
+export default function HomeView({ nickname, account, ai, board, coins, curve, aiCurve, holiday, holidayLabel, xmasVisible, onGo, onDaily }: Props) {
   const rate = (a: Account) => (totalValue(a) / START_CASH - 1) * 100;
   const total = totalValue(account);
-  const gain = total - START_CASH;
+  const st = stockStats(account);
+  const bonus = account.bonus ?? 0;
   const stocks = total - account.cash;
+  const stockShare = total > 0 ? (stocks / total) * 100 : 0;
+  const mine = st.rate, theirs = rate(ai);
+  const scale = Math.max(5, Math.abs(mine), Math.abs(theirs));
 
   return (
     <>
+      <header className="greet">
+        <div><small>오늘도 연습해 볼까요?</small><h2>{nickname}님</h2></div>
+        <button className="coin-pill" onClick={onDaily} aria-label="출석·미션 열기"><Icon name="coin" size={18} solid /> {coins.toLocaleString("ko-KR")}</button>
+      </header>
+
       {(holiday === "christmas" || (!holiday && xmasVisible)) && <XmasBanner live={holiday === "christmas"} />}
       {(holiday === "yearend" || holiday === "newyear") && (
         <section className="hero season-banner">
@@ -22,30 +44,51 @@ export default function HomeView({ nickname, account, ai, board, coins, curve, a
             : "새해 분위기예요. 올해도 가상 투자로 천천히 연습해 보세요."}</p>
         </section>
       )}
-      <section className="hero">
-        <small>{nickname}님의 총자산</small>
+
+      <section className="hero asset">
+        <small>총자산</small>
         <p className="big">{won(total)}</p>
-        <p className={tone(gain)}>{signed(gain)} ({pct(rate(account))}%)</p>
-        <dl className="facts">
-          <dt>현금</dt><dd>{won(account.cash)}</dd>
-          <dt>주식 평가금액</dt><dd>{won(stocks)}</dd>
-          <dt>코인</dt><dd>{coins.toLocaleString("ko-KR")}</dd>
-        </dl>
+        <div className="rate-row">
+          <span className={`rate-pill ${tone(st.gain)}`}>주식 수익률 : {st.rate > 0 ? "+" : ""}{pct(st.rate)}%</span>
+          <span className={tone(st.gain)}>{signed(st.gain)}</span>
+        </div>
+        <div className="alloc" role="img" aria-label={`현금 ${100 - Math.round(stockShare)}%, 주식 ${Math.round(stockShare)}%`}>
+          <i style={{ width: `${100 - stockShare}%`, background: "var(--sub)", opacity: 0.55 }} />
+          {stockShare > 0 && <i style={{ width: `${stockShare}%`, background: "var(--accent)" }} />}
+        </div>
+        <div className="tiles">
+          <div><span><Icon name="wallet" size={16} /> 현금</span><b>{won(account.cash)}</b></div>
+          <div><span><Icon name="stock" size={16} /> 주식</span><b>{won(stocks)}</b></div>
+        </div>
+        {bonus > 0 && <small>이벤트로 받은 가상 현금 {won(bonus)}은 수익률 계산에서 뺐어요.</small>}
       </section>
 
+      <nav className="quick" aria-label="바로가기">
+        {QUICK.map((q) => (
+          <button key={q.label} onClick={() => (q.tab === "daily" ? onDaily() : onGo(q.tab))}>
+            <span className="quick-ico"><Icon name={q.icon} size={24} solid /></span>
+            <b>{q.label}</b><small>{q.hint}</small>
+          </button>
+        ))}
+      </nav>
+
       <section>
-        <h2>나 vs AI 팀</h2>
-        <div className="versus">
-          <div><span>나</span><b className={tone(rate(account))}>{pct(rate(account))}%</b><small>{won(total)}</small></div>
-          <div><span>AI 팀</span><b className={tone(rate(ai))}>{pct(rate(ai))}%</b><small>{won(totalValue(ai))}</small></div>
-        </div>
+        <h2 className="h-ico"><Icon name="bot" size={18} solid /> 나 vs AI 팀</h2>
+        {[["나", mine], ["AI 팀", theirs]].map(([name, v]) => (
+          <div className="vs-row" key={name as string}>
+            <span>{name}</span>
+            <div className="vs-bar"><i className={(v as number) >= 0 ? "pos" : "neg"} style={{ width: `${Math.max(2, (Math.abs(v as number) / scale) * 100)}%` }} /></div>
+            <b className={tone(v as number)}>{(v as number) > 0 ? "+" : ""}{pct(v as number)}%</b>
+          </div>
+        ))}
+        <small>수익률은 시작 금액 기준이고, 나는 이벤트 현금을 뺀 주식 수익률이에요.</small>
       </section>
 
       <section id="ranking">
         {board ? (
           <>
             <div className="rank-head">
-              <h2>{board.label} 랭킹</h2>
+              <h2 className="h-ico"><Icon name="trophy" size={18} solid /> {board.label} 랭킹</h2>
               <small>시즌 시작 때 총자산 대비 수익률이에요. 이번 시즌에 {board.minTrades}번 이상 거래하면 순위에 올라가요.</small>
             </div>
             <p className="rank-me">

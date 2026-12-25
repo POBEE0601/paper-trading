@@ -37,3 +37,11 @@ test("망가진 저장값도 기본 외형으로 읽는다", () => {
   assert.equal(looks.wear.length, 4);
   assert.equal(looks.wear[0].hair, "hair-short");
 });
+
+test("상품 목록: id가 겹치지 않고 모든 칸에 무료 기본품이 있다", () => {
+  const ids = ITEMS.map((i) => i.id);
+  assert.equal(new Set(ids).size, ids.length);
+  for (const slot of ["hair", "shirt", "pants", "acc"] as const) assert.ok(ITEMS.some((i) => i.slot === slot && i.price === 0));
+  assert.ok(ITEMS.length >= 70);
+  for (const i of ITEMS) assert.match(i.color, /^#[0-9a-f]{6}$/i);
+});

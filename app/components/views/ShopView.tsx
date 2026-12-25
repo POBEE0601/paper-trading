@@ -1,7 +1,22 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Icon from "../Icon";
+import { thumbOf } from "../thumb";
+import type { Slot } from "../../../lib/looks";
 import type { GameView } from "../../../lib/game";
+
+function Thumb({ slot, id, color, name }: { slot: Slot; id: string; color: string; name: string }) {
+  const [src, setSrc] = useState<string | null>(null);
+  useEffect(() => {
+    const t = setTimeout(() => setSrc(thumbOf(slot, id)), 0);
+    return () => clearTimeout(t);
+  }, [slot, id]);
+  return (
+    <span className="thumb" style={{ "--tint": color } as React.CSSProperties}>
+      {src ? <img src={src} alt={name} width={112} height={112} /> : <span className="swatch" style={{ background: color }} aria-hidden="true" />}
+    </span>
+  );
+}
 
 const SLOTS = [["hair", "헤어"], ["shirt", "상의"], ["pants", "하의"], ["acc", "액세서리"]] as const;
 const NAMES = ["차트 담당", "재무 담당", "시황 담당", "팀장"];
@@ -39,8 +54,8 @@ export default function ShopView({ game, busy, onDaily, onBuy, onWear }: Props) 
             const on = wear[slot] === item.id;
             return (
               <div key={item.id} className={`slot open${on ? " on" : ""}`}>
-                <span className="swatch" style={{ background: item.color }} aria-hidden="true" />
-                <span>{item.name}</span>
+                <Thumb slot={slot} id={item.id} color={item.color} name={item.name} />
+                <span className="item-name">{item.name}</span>
                 {item.owned
                   ? <button className={on ? "run" : ""} disabled={busy || on} onClick={() => onWear(member, item.id)}>{on ? "착용 중" : "입히기"}</button>
                   : item.open

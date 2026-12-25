@@ -75,3 +75,38 @@ test("크리스마스 특별 출석은 24~26일에만, 사흘을 채우면 산�
   const v = gameView(r.game, "2026-12-26", false);
   assert.equal(v.xmas.complete, true); assert.equal(v.holiday, "christmas");
 });
+
+import { weekOf } from "./achievements.ts";
+import { claimReward } from "./game.ts";
+import { emptyAccount, order } from "./portfolio.ts";
+
+test("주는 월요일에 시작한다", () => {
+  assert.equal(weekOf("2026-12-21"), "2026-12-21"); // 월
+  assert.equal(weekOf("2026-12-27"), "2026-12-21"); // 일
+  assert.equal(weekOf("2026-12-28"), "2026-12-28");
+});
+
+test("주간 미션: 조건을 채워야 받고, 한 번만 받고, 주가 바뀌면 새로 시작한다", () => {
+  const stats = { account: emptyAccount(), ai: emptyAccount() };
+  assert.throws(() => claimReward(emptyGame(), "weekly", "w-attend", stats, "2026-12-23"), /끝내지/);
+  let g = emptyGame();
+  for (const d of ["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-24", "2026-12-25"]) g = checkIn(g, d).game;
+  const r = claimReward(g, "weekly", "w-attend", stats, "2026-12-25");
+  assert.equal(r.reward, 60);
+  assert.throws(() => claimReward(r.game, "weekly", "w-attend", stats, "2026-12-25"), /이미/);
+  const next = gameView(r.game, "2026-12-28", false, stats);
+  assert.equal(next.weekly.find((w) => w.id === "w-attend")!.progress, 0);
+  assert.equal(gameView(r.game, "2026-12-25", false, stats).weekly.find((w) => w.id === "w-attend")!.claimed, true);
+});
+
+test("업적 배지: 첫 거래, 중복 수령 불가, 모르는 id 거부", () => {
+  let account = emptyAccount();
+  const q = { symbol: "A", name: "A", currency: "KRW" as const, price: 1000, fx: 1 };
+  assert.throws(() => claimReward(emptyGame(), "badge", "b-first-trade", { account, ai: emptyAccount() }, "2026-12-25"), /조건/);
+  account = order(account, "buy", q, 1, Date.now());
+  const r = claimReward(emptyGame(), "badge", "b-first-trade", { account, ai: emptyAccount() }, "2026-12-25");
+  assert.equal(r.reward, 20);
+  assert.throws(() => claimReward(r.game, "badge", "b-first-trade", { account, ai: emptyAccount() }, "2026-12-25"), /이미/);
+  assert.throws(() => claimReward(r.game, "badge", "hack", { account, ai: emptyAccount() }, "2026-12-25"), /알 수 없/);
+  assert.deepEqual(parseGame({ badges: ["b-first-trade", "nope"] }).badges, ["b-first-trade"]);
+});

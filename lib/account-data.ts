@@ -47,5 +47,8 @@ export function parseAccount(raw: unknown): Account | null {
     return typeof h.date === "string" && Number.isFinite(total) ? [{ date: h.date, total }] : [];
   });
   const orders = Array.isArray(a.orders) ? a.orders.map(parseReserve).filter((o): o is Reserve => Boolean(o)) : [];
-  return { cash, holdings: holdings as Holding[], trades: trades as Trade[], history, orders };
+  const acct: Account = { cash, holdings: holdings as Holding[], trades: trades as Trade[], history, orders };
+  const bonus = Number(a.bonus);
+  if (a.bonus != null && Number.isFinite(bonus) && bonus >= 0) acct.bonus = bonus;
+  return acct;
 }

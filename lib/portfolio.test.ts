@@ -31,3 +31,22 @@ test("예약 매도로 묶인 수량은 바로 팔 수 없다", () => {
   assert.throws(() => order(reserved, "sell", kr, 5), /예약/);
   assert.equal(order(reserved, "sell", kr, 4).holdings[0].qty, 6);
 });
+
+import { avgPrice, stockStats } from "./portfolio.ts";
+test("주식 수익률은 이벤트 현금을 뺀다", () => {
+  const a = { ...emptyAccount(), cash: 10_000_000 + 1_000_000, bonus: 1_000_000 };
+  const s = stockStats(a);
+  assert.equal(s.gain, 0);
+  assert.equal(s.rate, 0);
+  assert.equal(stockStats({ ...a, cash: a.cash + 1_100_000 }).rate, 10);
+});
+test("평단가는 가중평균이고 부분 매도로 바뀌지 않는다", () => {
+  let a = emptyAccount();
+  const q = { symbol: "AAA", name: "에이", currency: "KRW" as const, price: 1000, fx: 1 };
+  a = order(a, "buy", q, 10, 1);
+  a = order(a, "buy", { ...q, price: 2000 }, 10, 2);
+  assert.equal(avgPrice(a, "AAA"), 1500);
+  a = order(a, "sell", { ...q, price: 3000 }, 5, 3);
+  assert.equal(avgPrice(a, "AAA"), 1500);
+  assert.equal(avgPrice(a, "ZZZ"), 0);
+});

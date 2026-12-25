@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import Chart from "../Chart";
 import Icon from "../Icon";
-import { Account, freeQty } from "../../../lib/portfolio";
+import { ageLabel, quoteAgeSec } from "../../../lib/naver-quote";
+import { Account, avgPrice, freeQty } from "../../../lib/portfolio";
 import { won, price, signed, pct, tone } from "../../../lib/format";
 import { MARKET_KINDS, type MarketKind, type MarketRegion, type MarketRow } from "../../../lib/market";
 
@@ -28,15 +29,24 @@ export default function StockView({ quote, account, busy, onPick, onTrade, onRef
   const [rows, setRows] = useState<MarketRow[] | null>(null);
   const [marketError, setMarketError] = useState("");
   const [target, setTarget] = useState("");
+  const [openMarket, setOpenMarket] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
 
   useEffect(() => {
+    try { if (localStorage.getItem("market-open") === "1") setOpenMarket(true); } catch {}
+  }, []);
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), 5000); return () => clearInterval(t); }, []);
+  const toggleMarket = () => setOpenMarket((v) => { try { localStorage.setItem("market-open", v ? "0" : "1"); } catch {} return !v; });
+
+  useEffect(() => {
+    if (!openMarket) return;
     const ctrl = new AbortController();
     setRows(null); setMarketError("");
     fetch(`/api/market?kind=${kind}&region=${region}`, { signal: ctrl.signal })
       .then(async (r) => { const b = await r.json(); if (!r.ok) throw new Error(b.error); setRows(b.rows); })
       .catch((e) => { if (e.name !== "AbortError") setMarketError(e.message || "목록을 불러오지 못했어요."); });
     return () => ctrl.abort();
-  }, [kind, region]);
+  }, [kind, region, openMarket]);
 
   const held = account.holdings.find((h) => h.symbol === quote?.symbol)?.qty ?? 0;
   const free = quote ? freeQty(account, quote.symbol) : 0;
@@ -48,32 +58,39 @@ export default function StockView({ quote, account, busy, onPick, onTrade, onRef
 
   return (
     <>
-      <section>
+      <section className="market-card">
         <div className="head">
-          <h2>시장 둘러보기</h2>
+          <button type="button" className="fold-head" aria-expanded={openMarket} aria-controls="market-body" onClick={toggleMarket}>
+            <h2>시장 둘러보기</h2>
+            <span className="fold-chip">{openMarket ? "접기" : "펼치기"}<Icon name="chevron" size={16} /></span>
+          </button>
           <button className="run" onClick={onSearch}>종목 검색</button>
         </div>
-        <div className="chips">
-          <button className={region === "kr" ? "run" : ""} onClick={() => setRegion("kr")}>국내</button>
-          <button className={region === "us" ? "run" : ""} onClick={() => setRegion("us")}>미국</button>
-        </div>
-        <div className="tabs" role="tablist">
-          {MARKET_KINDS.map((k) => <button key={k.id} role="tab" aria-selected={kind === k.id} onClick={() => setKind(k.id)}>{k.label}</button>)}
-        </div>
-        {marketError ? <p className="empty">{marketError}</p> : !rows ? <p className="empty">목록을 불러오는 중...</p> : (
-          <div className="scroll"><table className="market">
-            <thead><tr><th>종목</th><th>현재가</th><th>등락</th><th>{kind === "value" ? "거래대금" : "거래량"}</th></tr></thead>
-            <tbody>{rows.map((r) => (
-              <tr key={r.symbol}>
-                <td><button className="link" disabled={busy} onClick={() => onPick(r.symbol)}>{r.name}</button><small className="market-tag"> {r.market}</small></td>
-                <td>{price(r.price, r.currency)}</td>
-                <td className={tone(r.pct)}>{r.pct > 0 ? "+" : ""}{pct(r.pct)}%</td>
-                <td>{kind === "value" ? compact(r.value, r.currency) : compact(r.volume, "KRW")}</td>
-              </tr>
-            ))}</tbody>
-          </table></div>
+        {openMarket && (
+          <div id="market-body" className="market-body">
+            <div className="chips">
+              <button className={region === "kr" ? "run" : ""} onClick={() => setRegion("kr")}>국내</button>
+              <button className={region === "us" ? "run" : ""} onClick={() => setRegion("us")}>미국</button>
+            </div>
+            <div className="tabs" role="tablist">
+              {MARKET_KINDS.map((k) => <button key={k.id} role="tab" aria-selected={kind === k.id} onClick={() => setKind(k.id)}>{k.label}</button>)}
+            </div>
+            {marketError ? <p className="empty">{marketError}</p> : !rows ? <p className="empty">목록을 불러오는 중...</p> : (
+              <div className="scroll"><table className="market">
+                <thead><tr><th>종목</th><th>현재가</th><th>등락</th><th>{kind === "value" ? "거래대금" : "거래량"}</th></tr></thead>
+                <tbody>{rows.map((r) => (
+                  <tr key={r.symbol}>
+                    <td><button className="link" disabled={busy} onClick={() => onPick(r.symbol)}>{r.name}</button><small className="market-tag"> {r.market}</small></td>
+                    <td>{price(r.price, r.currency)}</td>
+                    <td className={tone(r.pct)}>{r.pct > 0 ? "+" : ""}{pct(r.pct)}%</td>
+                    <td>{kind === "value" ? compact(r.value, r.currency) : compact(r.volume, "KRW")}</td>
+                  </tr>
+                ))}</tbody>
+              </table></div>
+            )}
+            <small>목록에서 종목을 누르면 바로 시세를 보고 거래할 수 있어요. 시세는 지연될 수 있어요.</small>
+          </div>
         )}
-        <small>목록에서 종목을 누르면 바로 시세를 보고 거래할 수 있어요. 시세는 지연될 수 있어요.</small>
       </section>
 
       <section>
@@ -86,7 +103,7 @@ export default function StockView({ quote, account, busy, onPick, onTrade, onRef
             <p className={`price ${tone(change)}`}>{price(quote.price, quote.currency)}</p>
             <p className={tone(change)}>{change > 0 ? "▲" : change < 0 ? "▼" : ""} {price(Math.abs(change), quote.currency)} ({closes.length > 1 ? ((change / closes.at(-2).close) * 100).toFixed(2) : "0.00"}%)</p>
             <Chart type="candle" data={quote.candles} decimals={quote.currency === "USD" ? 2 : 0} />
-            <small>{new Date(quote.time).toLocaleString("ko-KR")} 기준{quote.currency === "USD" && ` · 환율 ${quote.fx.toFixed(1)}원`} · 지연될 수 있어요.</small>
+            <small>{new Date(quote.time).toLocaleString("ko-KR")} 기준 · <b className={quoteAgeSec(quote.time, now) > 600 ? "stale" : ""}>{ageLabel(quoteAgeSec(quote.time, now))}</b> 시세{quote.source === "naver" ? " (네이버)" : ""}{quote.currency === "USD" && ` · 환율 ${quote.fx.toFixed(1)}원`} · 지연될 수 있어요.</small>
             <div className="order">
               <label>수량<input type="number" inputMode="numeric" min="1" step="1" value={qty} onChange={(e) => setQty(e.target.value)} /></label>
               <div className="ratio">{[10, 25, 50, 100].map((n) => <button key={n} disabled={!maxQty} onClick={() => setQty(String(Math.max(1, Math.floor((maxQty * n) / 100))))}>{n}%</button>)}</div>
@@ -123,13 +140,13 @@ export default function StockView({ quote, account, busy, onPick, onTrade, onRef
         </div>
         {tab === "hold" && (account.holdings.length ? (
           <div className="scroll"><table>
-            <thead><tr><th>종목</th><th>수량</th><th>현재가</th><th>평가금액</th><th>손익</th></tr></thead>
+            <thead><tr><th>종목</th><th>수량</th><th>평단가</th><th>평가금액</th><th>손익</th></tr></thead>
             <tbody>{account.holdings.map((h) => {
               const value = h.qty * h.price * h.fx;
               return (
                 <tr key={h.symbol}>
                   <td><button className="link" onClick={() => onPick(h.symbol)}>{h.name}</button></td>
-                  <td>{h.qty}</td><td>{price(h.price, h.currency)}</td><td>{won(value)}</td>
+                  <td>{h.qty}</td><td>{price(avgPrice(account, h.symbol), h.currency)}</td><td>{won(value)}</td>
                   <td className={tone(value - h.cost)}>{signed(value - h.cost)} ({pct((value / h.cost - 1) * 100)}%)</td>
                 </tr>
               );

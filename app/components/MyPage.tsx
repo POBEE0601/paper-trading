@@ -1,7 +1,7 @@
 "use client";
 import { useEffect } from "react";
 import Icon from "./Icon";
-import { Account, totalValue, START_CASH } from "../../lib/portfolio";
+import { Account, totalValue, stockStats, START_CASH } from "../../lib/portfolio";
 import { won, signed, pct, tone } from "../../lib/format";
 
 const PALETTE = ["#7c6cf6", "#2dd4bf", "#f59e0b", "#f43f5e", "#38bdf8", "#a3e635"];
@@ -26,7 +26,8 @@ export default function MyPage({ open, onClose, nickname, email, account, ai, co
   if (!open) return null;
 
   const total = totalValue(account);
-  const gain = total - START_CASH;
+  const st = stockStats(account);
+  const gain = st.gain;
   const rate = (a: Account) => (totalValue(a) / START_CASH - 1) * 100;
   const parts = [
     { key: "cash", name: "현금", value: account.cash, color: "var(--sub)", gain: null as number | null },
@@ -49,9 +50,10 @@ export default function MyPage({ open, onClose, nickname, email, account, ai, co
           <section className="inner">
             <small>총자산</small>
             <p className="big">{won(total)}</p>
-            <p className={tone(gain)}>{signed(gain)} ({pct(rate(account))}%)</p>
+            <p className={tone(gain)}>주식 수익률 : {st.rate > 0 ? "+" : ""}{pct(st.rate)}% ({signed(gain)})</p>
             <dl className="facts">
               <dt>현금</dt><dd>{won(account.cash)}</dd>
+              {(account.bonus ?? 0) > 0 && <><dt>이벤트 지급 현금</dt><dd>{won(account.bonus ?? 0)}</dd></>}
               <dt>주식 평가금액</dt><dd>{won(stocks)}</dd>
               <dt>코인</dt><dd>{coins.toLocaleString("ko-KR")}</dd>
               <dt>AI 팀 수익률</dt><dd className={tone(rate(ai))}>{pct(rate(ai))}%</dd>

@@ -22,7 +22,7 @@ import { api, supabase, supabaseConfigured } from "../lib/client";
 const pause = () => new Promise((r) => setTimeout(r, 3200));
 
 async function getQuote(symbol: string) {
-  const res = await fetch(`/api/quote?symbol=${encodeURIComponent(symbol)}`);
+  const res = await fetch(`/api/quote?symbol=${encodeURIComponent(symbol)}`, { cache: "no-store" });
   const body = await res.json();
   if (!res.ok) throw new Error(body.error);
   return body;
@@ -128,6 +128,23 @@ export default function Home() {
       if (quote) setQuote(await getQuote(quote.symbol));
     });
 
+  // 보고 있는 종목의 시세를 10초마다, 그리고 앱으로 돌아왔을 때 바로 다시 가져온다
+  const watching = quote?.symbol as string | undefined;
+  useEffect(() => {
+    if (!watching || (tab !== "stock" && tab !== "office")) return;
+    let alive = true;
+    const pull = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const q = await getQuote(watching);
+        if (alive) setQuote((cur: any) => (cur?.symbol === q.symbol ? q : cur));
+      } catch {}
+    };
+    const t = setInterval(pull, 10_000);
+    document.addEventListener("visibilitychange", pull);
+    return () => { alive = false; clearInterval(t); document.removeEventListener("visibilitychange", pull); };
+  }, [watching, tab]);
+
   // 분석과 AI 계좌 거래는 서버가 처리하고, 화면은 그 결과를 차례로 보여 준다
   const analyze = () =>
     run(async () => {
@@ -211,6 +228,13 @@ export default function Home() {
       setMessage(`미션 보상 코인 +${r.reward}`);
     });
 
+  const reward = (kind: "weekly" | "badge", id: string) =>
+    run(async () => {
+      const r = await api<Books & { reward: number; title: string }>("/api/reward", { kind, id });
+      apply(r);
+      setMessage(`${kind === "badge" ? "배지" : "주간 미션"} "${r.title}" 보상 코인 +${r.reward}`);
+    });
+
   const resetAll = () =>
     run(async () => {
       if (!confirm("내 계좌와 AI 계좌를 모두 처음 상태로 되돌릴까요?\n이번 시즌에 거래한 기록이 있으면 이번 시즌 랭킹에서는 제외돼요.")) return;
@@ -255,7 +279,7 @@ export default function Home() {
       </header>
 
       <main>
-        {tab === "home" && <HomeView nickname={nickname} account={account} ai={ai} board={board} coins={game.coins} curve={curve} aiCurve={aiCurve} holiday={game.holiday} holidayLabel={game.holidayLabel} xmasVisible={game.xmas.visible} />}
+        {tab === "home" && <HomeView nickname={nickname} account={account} ai={ai} board={board} coins={game.coins} curve={curve} aiCurve={aiCurve} holiday={game.holiday} holidayLabel={game.holidayLabel} xmasVisible={game.xmas.visible} onGo={setTab} onDaily={() => setDaily(true)} />}
         {tab === "stock" && <StockView quote={quote} account={account} busy={busy} onPick={pickSymbol} onTrade={trade} onRefresh={refresh} onSearch={() => setSearching(true)} onReserve={reserve} onCancel={cancelReserve} />}
         {tab === "office" && <OfficeView team={team} quote={quote} ai={ai} busy={busy} looks={game.looks.wear} holiday={game.holiday} onAnalyze={analyze} onSearch={() => setSearching(true)} onPick={pickSymbol} />}
         {tab === "shop" && <ShopView game={game} busy={busy} onDaily={() => setDaily(true)} onBuy={buy} onWear={wear} />}
@@ -264,7 +288,7 @@ export default function Home() {
       {(busy || message) && <p role="status" className="toast">{busy ? "처리 중..." : message}</p>}
       <Dock tab={tab} onChange={setTab} away={searching} />
       <HolidayFx holiday={game.holiday} />
-      <Daily game={game} open={daily} busy={busy} onOpen={() => setDaily(true)} onClose={() => setDaily(false)} onAttend={attend} onClaim={claim} onXmas={attendXmas} />
+      <Daily game={game} open={daily} busy={busy} onOpen={() => setDaily(true)} onClose={() => setDaily(false)} onAttend={attend} onClaim={claim} onXmas={attendXmas} onReward={reward} />
       <MyPage open={mypage} onClose={() => setMypage(false)} nickname={nickname} email={email} account={account} ai={ai} coins={game.coins} busy={busy} onReset={resetAll} onLogout={() => supabase().auth.signOut()} />
     </>
   );
